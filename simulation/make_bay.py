@@ -55,19 +55,21 @@ def assets(asset):
 
 
 # The crew member's two poses, cabin frame (m, from the extra padding's top; y from the middle of the held modules;
-# "-" and "+" are their two sides): lying on their back on the mat beside the chain through the pull-up, along the bay
-# with the head forward, knees up (so they fit between the end nets) and arms reaching to the chain (Wesley's sketch,
-# 2026-11-29); and standing at CREW_X, holding it in the middle of the bay. Each arm is an upper arm and a forearm,
-# bent at the elbow towards ELBOW (up and towards the head lying, down and back standing).
-LIE = {"foot-": (-0.56, -0.88, 0.06), "foot+": (-0.34, -0.88, 0.06), "knee-": (-0.56, -0.58, 0.42),
-       "knee+": (-0.34, -0.58, 0.42), "hip-": (-0.56, -0.30, 0.10), "hip+": (-0.34, -0.30, 0.10),
-       "pelvis": (-0.45, -0.27, 0.12), "waist": (-0.45, -0.04, 0.14), "neck": (-0.45, 0.20, 0.14),
-       "head": (-0.45, 0.36, 0.11), "shoulder-": (-0.25, 0.18, 0.12), "shoulder+": (-0.65, 0.18, 0.12)}
+# "-" and "+" are their two sides). Lying (Wesley's top-view sketch, 2026-11-29): flat on their back on the mat beside
+# the chain, along the bay with the head forward, level with the upper hand; one arm reaches across to the chain by the
+# head, the other down to it at the waist; one leg straight, the other bent with its knee out towards the chain. The
+# bay is 2 m long, so the chain lies CHAIN_REST_Y forward of its middle for them to fit. Standing at CREW_X, holding it
+# in the middle of the bay. Each arm is an upper arm and a forearm, bent at the elbow towards ELBOW.
+CHAIN_REST_Y = 0.40  # m: the held modules' middle, forward of the bay's middle, while the chain lies on the mat
+LIE = {"foot-": (-0.72, -1.20, 0.06), "knee-": (-0.66, -0.84, 0.06), "hip-": (-0.58, -0.46, 0.06),
+       "foot+": (-0.55, -0.90, 0.06), "knee+": (-0.20, -0.74, 0.06), "hip+": (-0.44, -0.46, 0.06),
+       "pelvis": (-0.50, -0.44, 0.12), "waist": (-0.56, -0.20, 0.14), "neck": (-0.50, 0.05, 0.14),
+       "head": (-0.50, 0.20, 0.11), "shoulder-": (-0.32, 0.03, 0.12), "shoulder+": (-0.64, 0.03, 0.26)}
 STAND = {"foot-": (CREW_X, -0.11, 0.06), "foot+": (CREW_X, 0.11, 0.06), "knee-": (CREW_X, -0.11, 0.46),
          "knee+": (CREW_X, 0.11, 0.46), "hip-": (CREW_X, -0.11, 0.86), "hip+": (CREW_X, 0.11, 0.86),
          "pelvis": (CREW_X, 0.0, 0.95), "waist": (CREW_X, 0.0, 1.17), "neck": (CREW_X, 0.0, 1.40),
          "head": (CREW_X, 0.0, 1.63), "shoulder-": (CREW_X, -0.20, 1.42), "shoulder+": (CREW_X, 0.20, 1.42)}
-ELBOW = dict(lie=(0.0, 0.5, 1.0), stand=(-0.3, 0.0, -1.0))
+ELBOW = dict(lie=(0.0, -0.6, 1.0), stand=(-0.3, 0.0, -1.0))  # lying: towards the feet and up; standing: down, back
 UPPER_ARM, FOREARM = 0.32, 0.36  # m: shoulder to elbow, elbow to the hand's grip
 
 

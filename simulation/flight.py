@@ -93,26 +93,32 @@ class Flight:
         return self.d.xmat[self.cabin].reshape(3, 3)
 
     def hands_on(self, on):
-        """The crew member's hands: hold the chain where it is now (each weld set to the module's pose relative to the
-        cabin as it is) or let go."""
+        """The crew member's hands: hold the chain where it is now or let go. Each weld holds its module's centre where
+        it is in the cabin (its anchor, in the cabin's frame; the module's own point is its centre, relpose position 0)
+        and its turn relative to the cabin. A weld's point is where it holds best: at the cabin's origin, 1.1 m away,
+        a small turn of the module would show there as a shift, and the held modules drifted 3 mm at 1 g."""
         mujoco.mj_forward(self.m, self.d)
         for e in self.hands:
             if on:
                 b1, b2 = self.m.eq_obj1id[e], self.m.eq_obj2id[e]
-                R1, p1, q1 = self.d.xmat[b1].reshape(3, 3), self.d.xpos[b1], self.d.xquat[b1]
                 rel, inv = np.zeros(4), np.zeros(4)
-                mujoco.mju_negQuat(inv, q1)
+                mujoco.mju_negQuat(inv, self.d.xquat[b1])
                 mujoco.mju_mulQuat(rel, inv, self.d.xquat[b2])
-                self.m.eq_data[e, 3:6] = R1.T @ (self.d.xpos[b2] - p1)  # body2 (the cabin) in body1's (the module's) frame
+                self.m.eq_data[e, 0:3] = self.d.xmat[b2].reshape(3, 3).T @ (self.d.xpos[b1] - self.d.xpos[b2])
+                self.m.eq_data[e, 3:6] = 0
                 self.m.eq_data[e, 6:10] = rel
             self.d.eq_active[e] = on
 
     def rest_on_padding(self):
-        """Lower the chain straight down (the cabin level, as at a reset) until it's REST above the extra padding."""
+        """Lay the chain on the extra padding (the cabin level, as at a reset): moved along the bay so its held modules'
+        middle is make_bay.CHAIN_REST_Y forward of the bay's middle, and lowered until it's REST above the padding."""
+        root = self.m.jnt_qposadr[self.m.joint("root").id]
+        mujoco.mj_forward(self.m, self.d)
+        self.d.qpos[root + 1] += make_bay.CHAIN_REST_Y - np.mean([self.d.xpos[self.m.eq_obj1id[e]][1] for e in self.hands])
         mujoco.mj_forward(self.m, self.d)
         fromto = np.zeros(6)
         gap = min(mujoco.mj_geomDistance(self.m, self.d, c, p, 3.0, fromto) for c in self.shells for p in self.padding)
-        self.d.qpos[self.m.jnt_qposadr[self.m.joint("root").id] + 2] -= gap - REST
+        self.d.qpos[root + 2] -= gap - REST
         mujoco.mj_forward(self.m, self.d)
 
     def crew_pose(self, stand):
@@ -136,15 +142,13 @@ class Flight:
     def lifting(self, T):
         """At zero g, the crew member stands up and brings the chain to the middle of the bay over lift_s: each hand's weld
         target moves up, smoothly, until the held modules' middle is at HOLD (the cabin body's origin)."""
-        if self.lift is None:  # starting: where each weld holds now, and how far the chain has to go (cabin frame)
-            R, c = self.bay_frame(), self.d.xpos[self.cabin]
-            mid = np.mean([R.T @ (self.d.xpos[self.m.eq_obj1id[e]] - c) for e in self.hands], axis=0)
-            self.lift = [(e, self.m.eq_data[e, 3:6].copy(), R.T @ self.d.xmat[self.m.eq_obj1id[e]].reshape(3, 3))
-                         for e in self.hands], -mid
-        welds, way = self.lift
+        if self.lift is None:  # starting: where each hand holds now (cabin frame), and how far the chain has to go
+            at = {e: self.m.eq_data[e, 0:3].copy() for e in self.hands}
+            self.lift = at, -np.mean(list(at.values()), axis=0)
+        at, way = self.lift
         up = 0.5 - 0.5 * math.cos(math.pi * min(1.0, T / self.lift_s))
-        for e, at, M in welds:  # the cabin, seen from the module, moves the other way
-            self.m.eq_data[e, 3:6] = at - M.T @ (up * way)
+        for e in self.hands:
+            self.m.eq_data[e, 0:3] = at[e] + up * way
         self.crew_pose(up)
 
     def hand_force(self):

@@ -86,17 +86,19 @@ def crew_extent(s, geoms=None):
 
 
 def lying(s):
-    """On their back on the extra padding beside the chain, inside the bay's nets: the torso along the bay and flat on
-    the mat with the head, the knees up, nothing in the mat."""
+    """Flat on their back on the extra padding beside the chain, inside the bay's nets (Wesley's top-view sketch): the
+    body along the bay, the legs flat on the mat with one knee out towards the chain, nothing in the mat."""
     mats = [g for g in make_bay.GEOMS if g["name"].startswith("bay_mat")]
     x0 = min(g["pos"][0] - g["size"][0] for g in mats)
     y0, y1 = min(g["pos"][1] - g["size"][1] for g in mats), max(g["pos"][1] + g["size"][1] for g in mats)
     lo, hi = crew_extent(s)
     waist, chest = s.crew[4], s.crew[5]  # shins, thighs, then the waist and the chest
-    flat = crew_extent(s, [waist, chest, s.crew_head])[1][2]
-    knees = crew_extent(s, s.crew[:4])[1][2]
+    body = crew_extent(s, [waist, chest, s.crew_head])
+    legs = crew_extent(s, s.crew[:4])
     along = min(abs((s.bay_frame().T @ s.d.geom_xmat[g].reshape(3, 3)[:, 2])[1]) for g in (waist, chest))
-    return lo[2] > -0.002 and lo[0] >= x0 and lo[1] >= y0 and hi[1] <= y1 and flat < 0.3 and knees > 0.3 and along > 0.95
+    middle = (body[0][0] + body[1][0]) / 2
+    return (lo[2] > -0.002 and lo[0] >= x0 and lo[1] >= y0 and hi[1] <= y1 and body[1][2] < 0.3 and legs[1][2] < 0.15
+            and legs[1][0] > middle + 0.2 and along > 0.95)
 
 
 def fire_at(target, speed):
@@ -177,11 +179,12 @@ def check_flight_parabola():
             seen["limp"] = max(seen["limp"], float(np.abs(s.d.actuator_force[:s.nj]).max()))
     s = flown(setup, watch=watch)
     lo, hi = seen["lo"], seen["hi"]
-    check(seen["rest"] < 0.01 and seen["held"] < 0.005 and seen["force"] > 0.1 and seen["lying"],
+    check(seen["rest"] < 0.01 and seen["held"] < 0.001 and seen["force"] > 0.1 and seen["lying"],
           f"on the padding with the crew member through 1 g and 1.8 g as the plane pitches up to "
           f"{math.degrees(seen['top']):.0f} deg: at most {seen['rest'] * 1000:.1f} mm above it, the hands (on "
           f"m{' and m'.join(map(str, f['hands']))}) keep it within {seen['held'] * 1000:.1f} mm of its place, pulling up to "
-          f"{seen['force']:.2f} N; the crew member lies on their back on the mat beside it, along the bay, knees up "
+          f"{seen['force']:.2f} N; the crew member lies flat on their back on the mat beside it, along the bay, one knee out "
+          f"towards it "
           f"(x {lo[0]:.2f} to {hi[0]:.2f} m, y {lo[1]:.2f} to {hi[1]:.2f} m, up to {hi[2]:.2f} m high)")
     check(seen["middle"] is not None and seen["middle"] < 0.005 and abs(seen["stand"] - 1.63) < 0.02,
           f"at zero g the crew member stands up (head at {seen['stand']:.2f} m) and brings it to the middle of the bay in "
