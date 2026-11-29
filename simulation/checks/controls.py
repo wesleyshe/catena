@@ -98,7 +98,7 @@ def check_setup_files():
     ramps = Parabola.UP_S + Parabola.DOWN_S
     check(setup_file.RAMPS_S == ramps, f"the shortest 1.8 g phase a setup may ask for ({setup_file.RAMPS_S:g} s) is the "
           f"parabola's two ramps ({Parabola.UP_S:g} + {Parabola.DOWN_S:g} s)")
-    side, bad = ("panel", "setup_file", "make_chain", "make_ends", "make_box", "spec", "viewer_link"), []  # the control window and what it imports
+    side, bad = ("panel", "setup_file", "make_chain", "make_ends", "make_bay", "spec", "viewer_link"), []  # the control window and what it imports
     for name in side:
         for n in ast.walk(ast.parse(open(os.path.join(HERE, name + ".py")).read())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []

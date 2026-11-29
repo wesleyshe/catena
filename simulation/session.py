@@ -69,7 +69,7 @@ class Session(FlightBox):
             self.cabin_q, self.cabin_v = model.jnt_qposadr[model.joint("cabin_pitch").id], model.jnt_dofadr[model.joint("cabin_pitch").id]
         self.static = {0, cabin} - {-1}  # bodies that are fixed things: the world, and the cabin with the box on it
         self.fixed = [g for g in range(model.ngeom) if model.geom_bodyid[g] in self.static]  # floor, plates, rod, box
-        self.box = [g for g in self.fixed if model.geom(g).name.startswith(("box_", "net"))]  # the flight box and its net
+        self.bay = [g for g in self.fixed if model.geom(g).name.startswith("bay_") and model.geom_contype[g]]  # it collides
         self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith(("_sphere", "_hull"))]  # the chain's
         self.engines = {e: Engine(model, data, e) for e in ("ee1", "ee12")}  # the bottom and top engines
         self.strings = [t for t in range(model.ntendon) if "_string" in model.tendon(t).name]
@@ -82,12 +82,12 @@ class Session(FlightBox):
 
     def log_names(self):
         """The log's columns after the standard ones: each engine's thrust, then the flight's if the box is there."""
-        return [f"{e}_thrust_N" for e in self.engines] + (["g_x", "g_y", "g_z", "box_gap_mm", "string_N"] if self.box else [])
+        return [f"{e}_thrust_N" for e in self.engines] + (["g_x", "g_y", "g_z", "bay_gap_mm", "hold_N"] if self.bay else [])
 
     def log_columns(self):
         engines = [f"{e.thrust():.4g}" for e in self.engines.values()]
         flight = [*(f"{x / 9.81:.4g}" for x in self.m.opt.gravity), f"{self.gap * 1000:.1f}", f"{self.tension():.4g}"]
-        return engines + (flight if self.box else [])
+        return engines + (flight if self.bay else [])
 
     def use_setup(self, setup):
         """Start from this setup from now on (and on Reset pose): the chain in its sequence's first row."""
@@ -123,7 +123,7 @@ class Session(FlightBox):
         if self.flight and self.strings:  # back at the start, the strings are tied on again, as between parabolas
             self.strings_on(True)
         mujoco.mj_forward(self.m, self.d)
-        self.gap = self.box_gap()[0]
+        self.gap = self.bay_gap()[0]
         self.keys, self.playing = None, False
         self.com0, self.q0 = self.d.subtree_com[1].copy(), self.d.sensor("imu_quat").data.copy()
         self.com0_box = self.box_com() if self.cabin >= 0 else self.com0  # the start, in the box's frame
@@ -216,8 +216,8 @@ class Session(FlightBox):
         mujoco.mj_step(self.m, self.d, nstep=max(1, round(LOG_DT / self.m.opt.timestep)))
         mujoco.mj_forward(self.m, self.d)  # sensors for the current state (mj_step leaves them one step behind)
         self.track_turn()
-        if self.box:
-            self.gap = self.box_gap()[0]
+        if self.bay:
+            self.gap = self.bay_gap()[0]
         if flight:
             self.flown_through(*flight)
         if self.log:

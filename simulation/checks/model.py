@@ -6,6 +6,7 @@ import mujoco
 import numpy as np
 import trimesh
 
+import export_bay
 from export_meshes import SRC, STAMP, fingerprint
 from make_chain import PRESETS
 from sequence import read_sequence, target
@@ -20,6 +21,10 @@ def check_compile():
     ok = made == [cad, cur]
     check(ok, f"meshes/ match the current CAD ({cad}, sha256 {cur[:8]})" if ok else
           f"meshes/ came from {made[0]} ({made[1][:8]}), not the current {cad} ({cur[:8]}): run export_meshes.py")
+    bay, bcur = os.path.basename(export_bay.SRC), fingerprint(export_bay.SRC)
+    made = open(export_bay.STAMP).read().splitlines()[:2] if os.path.exists(export_bay.STAMP) else ["nothing recorded", ""]
+    check(made == [bay, bcur], f"meshes/bay match the current bay CAD ({bay}, sha256 {bcur[:8]})" if made == [bay, bcur] else
+          f"meshes/bay came from {made[0]} ({made[1][:8]}), not the current {bay} ({bcur[:8]}): run export_bay.py")
     print(f"  info  masses, sizes, ranges and servo for original14 come from {os.path.relpath(SPEC_FILE, HERE)}")
     for flight in (None, {"box_m": [2.0, 1.3, 1.9], "strings": []}):
         m, _ = load(flight=flight)

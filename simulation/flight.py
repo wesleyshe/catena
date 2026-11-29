@@ -7,7 +7,7 @@ import math
 import mujoco
 import numpy as np
 
-from make_box import STRING_RGBA
+STRING_RGBA = "1 1 1 1"  # (no strings in the bay; Task 5 replaces them with the crew member's hands)
 from sequence import LOG_DT
 from spec import FLIGHT
 
@@ -101,11 +101,11 @@ class FlightBox:
         rows = (self.d.efc_type == mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON) & np.isin(self.d.efc_id, self.strings)
         return float(np.abs(self.d.efc_force[rows]).max()) if rows.any() else 0.0
 
-    def box_gap(self):
-        """The nearest any shell is to the flight box (walls, lid, net), in m, and which part that is."""
+    def bay_gap(self):
+        """The nearest the chain is to the bay (its padding, nets, posts, wall), in m, and which part that is."""
         best, fromto = (1.0, ""), np.zeros(6)
         for c in self.shells:
-            for b in self.box:
+            for b in self.bay:
                 dist = mujoco.mj_geomDistance(self.m, self.d, c, b, best[0], fromto)
                 if dist < best[0]:
                     best = (dist, self.m.geom(b).name)
@@ -128,6 +128,7 @@ class FlightBox:
             self.release_s, self.pending = math.inf, None
         self.fly_t, self.released, self.touch, self.gap_min, self.landing, self.dip = 0.0, None, None, 1.0, None, 0.0
         self.fell, self.flown, self.release_spin, self.manual, self.liftoff, self.clear = 0.0, True, 0.0, manual, None, False
+        self.landed_on = ""
         self.strings_on(True)
 
     def end_flight(self, keep_g=False):
@@ -174,8 +175,7 @@ class FlightBox:
                 self.spin(now + rate, axis)
 
     def flown_through(self, phase, T):
-        """After each step: the gap to the box while free in zero g, then the landing on the net."""
-        net = next((b for b in self.box if self.m.geom(b).name == "net"), None)
+        """After each step: the gap to the bay while free in zero g, then the landing in the pull-out."""
         if self.flight.get("on_net") and self.liftoff is None and T >= 0 and not self.on_net():  # it floats off the net
             c, w = self.d.xpos[self.cabin], self.d.qvel[self.cabin_v]
             v = self.box_frame().T @ (self.d.sensor("com_vel").data - np.cross((w, 0, 0), self.d.subtree_com[1] - c))
@@ -185,17 +185,16 @@ class FlightBox:
         if phase == self.parabola.free and self.clear:
             self.gap_min = min(self.gap_min, self.gap)
             if self.touch is None and self.gap < TOUCH:
-                self.touch = (T, self.box_gap()[1])
-        if phase == "pull-out" and net is not None:  # in the box's frame: heights above its middle, speed towards the net
+                self.touch = (T, self.bay_gap()[1])
+        if phase == "pull-out":  # in the cabin's frame: the speed towards the floor, then the first touch of the bay
             R, c = self.box_frame(), self.d.xpos[self.cabin]
-            top = self.m.geom_pos[net][2] + self.m.geom_size[net][2]
-            low = min((R.T @ (self.d.geom_xpos[g] - c))[2] - self.m.geom_size[g][0] for g in self.shells)
             if self.landing is None:
                 v = self.d.sensor("com_vel").data - np.cross((self.d.qvel[self.cabin_v], 0, 0), self.d.subtree_com[1] - c)
                 self.fell = max(self.fell, -float((R.T @ v)[2]))
-                if low < top:
-                    self.landing = self.fell
-            self.dip = max(self.dip, top - low)
+                if self.gap < TOUCH:
+                    self.landing, self.landed_on = self.fell, self.bay_gap()[1]
+            low = min((R.T @ (self.d.geom_xpos[g] - c))[2] - self.m.geom_size[g][0] for g in self.shells)
+            self.dip = max(self.dip, -self.m.body_pos[self.cabin][2] - low)  # how far below the extra padding's top
         if self.fly_t >= self.parabola.end:
             self.end_flight(keep_g=True)
             self.flown = True
@@ -209,14 +208,13 @@ class FlightBox:
                 f"let go at T+{self.released:.1f} s spinning {self.release_spin:+.1f} deg/s with the plane, "
                 if self.released is not None else "never let go, ")
         touch = f"first touched the {self.touch[1]} at T+{self.touch[0]:.1f} s" if self.touch else "touched nothing in zero g"
-        land = (f"landed on the net at {self.landing:.1f} m/s, sinking {self.dip * 1000:.0f} mm" if self.landing is not None
-                else "hasn't landed")
-        return f"{free}nearest the box {max(0.0, self.gap_min) * 1000:.0f} mm, {touch}; {land}"
+        land = (f"landed on {self.landed_on} at {self.landing:.1f} m/s" if self.landing is not None else "hasn't landed")
+        return f"{free}nearest the bay {max(0.0, self.gap_min) * 1000:.0f} mm, {touch}; {land}"
 
     def flight_readouts(self):
-        if not self.box:
+        if not self.bay:
             return {}
-        out = {"box gap": f"{max(0.0, self.gap) * 1000:.0f} mm"}
+        out = {"bay gap": f"{max(0.0, self.gap) * 1000:.0f} mm"}
         if self.fly_t is not None:
             phase, g, T, theta = self.parabola.at(self.fly_t)
             rate = math.degrees(self.parabola.pitch(self.fly_t + 0.05) - self.parabola.pitch(self.fly_t - 0.05)) / 0.1
@@ -231,7 +229,7 @@ class FlightBox:
                 out["by hand"] = ("the strings hold until you click Let go (zero g from T+0)" if self.released is None and self.strings
                                   else "Play runs the sequence now, or drive it with the keys" if self.keys is None
                                   else f"playing {self.seq_name}")
-            out["box gap"] += f", least {max(0.0, self.gap_min) * 1000:.0f} mm since let go" if self.released is not None else ""
+            out["bay gap"] += f", least {max(0.0, self.gap_min) * 1000:.0f} mm since let go" if self.released is not None else ""
         elif self.flown:
             out["flight"] = "done: " + self.flight_result()
         else:

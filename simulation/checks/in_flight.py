@@ -4,11 +4,12 @@ import io
 import math
 import os
 
+import mujoco
 import numpy as np
 
 import setup_file
 from flight import Parabola as Play_parabola
-from make_box import held_height
+import make_bay
 from make_chain import PRESETS
 from sequence import LOG_DT
 from session import Session
@@ -45,63 +46,64 @@ def check_flight():
         after.append(s.spin_rate())
     check(abs(after[0] - 20) < 0.01 and 15 < after[1] < 19.8,
           f"air drag: spinning at 20 deg/s, after 10 s it's {after[1]:.2f} deg/s with cabin air, {after[0]:.2f} without")
-    m, d = load(flight=dict(box_m=[2.5, 1.3, 1.9], strings=[]))
+    flight = setup_file.FLIGHT_DEFAULTS
+    m, d = load(flight=flight)
     s, hit = Session(m, d), None
     start = d.ncon
     m.opt.gravity[:] = (0, 0, -0.0981)
     while hit is None and d.time < 8:
         s.advance()
         hit = d.time if d.ncon else None
-    fall = held_height([2.5, 1.3, 1.9]) - m.geom("m1_sphere").size[0] - FLIGHT["net_height_mm"] / 1000
+    fall = make_bay.HOLD[2] - m.geom("m1_sphere").size[0]
     want = math.sqrt(2 * fall / 0.0981)
     check(not start and hit is not None and abs(hit - want) < 0.2,
-          f"flight box: nothing touches at the start in the middle; with 0.01 g left over, the chain reaches the net after "
-          f"{f'{hit:.2f} s' if hit else 'never'} (falling {fall:.2f} m: {want:.2f} s)")
+          f"the bay: nothing touches the chain held in the middle; with 0.01 g left over and nothing holding it, it reaches "
+          f"the extra padding after {f'{hit:.2f} s' if hit else 'never'} (falling {fall:.2f} m: {want:.2f} s)")
+    worst = []
+    for target in ("bay_net_aisle", "bay_net_fwd", "bay_net_aft", "bay_mat_x3000", "bay_wall_08"):
+        past, far = fire_at(target, 3.0)
+        worst.append(f"{target} {past * 1000:.0f} of {far * 1000:.0f} mm")
+        if past >= far:
+            check(False, f"a shell fired at 3 m/s gets through {target}: {past * 1000:.0f} mm past its face, it's "
+                  f"{far * 1000:.0f} mm deep")
+    check(all(float(w.split()[1]) < float(w.split()[3]) for w in worst),
+          f"a shell fired at 3 m/s into each net, the cage padding and a wall panel stays on the cabin side: "
+          f"sinks {', '.join(worst)}")
+
+
+def fire_at(target, speed):
+    """A lone shell (Ø80, one module's mass) fired straight at a bay part from 0.3 m off its cabin-side face: how far it
+    gets past that face at most, and how deep the part is."""
+    g = next(x for x in make_bay.GEOMS if x["name"] == target)
+    R, w = make_bay.rotation(g["quat"]), np.array(g["size"])
+    inward = R @ np.array(g["face"])          # the part's face normal, pointing out of the part toward the cabin
+    centre = np.array(g["pos"]) + inward * w @ np.abs(g["face"])  # the middle of that face
+    r = load()[0].geom("m1_sphere").size[0]
+    start = centre + inward * (0.3 + r)
+    xml = (f'<mujoco><option timestep="0.0005" integrator="RK4" gravity="0 0 0"/><worldbody>'
+           f'{make_bay.cabin_xml(looks=False)}<body pos="{start[0]} {start[1]} {start[2]}"><freejoint/>'
+           f'<geom type="sphere" size="{r}" mass="0.096"/></body></worldbody></mujoco>')
+    m = mujoco.MjModel.from_xml_string(xml)
+    d = mujoco.MjData(m)
+    d.qvel[-6:-3] = -inward * speed
+    past = 0.0
+    while d.time < 1.0:
+        mujoco.mj_step(m, d, nstep=10)
+        past = max(past, (centre - d.qpos[-7:-4]) @ inward + r)  # how far the shell's leading side is past the face
+    return past, 2 * (w @ np.abs(g["face"]))
 
 
 def check_flight_parabola():
-    print("10. a parabola in the flight box (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
+    print("10. a parabola in the bay (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     m, d = load(**setup_file.build_args(setup))
     s = Session(m, d, None, setup)
-    start = s.box_com()
-    s.fly(hyper_s=7, jitter=False)
-    held, pull, top, after, plane = 0.0, 0.0, 0.0, None, None
-    with contextlib.redirect_stdout(io.StringIO()):
-        while s.fly_t is not None:
-            phase, g, T, theta = s.parabola.at(s.fly_t)
-            s.advance()
-            if T < 0:  # where the chain is in the box, while the plane pitches up
-                here = s.box_com()
-                held, pull, top = max(held, np.linalg.norm(here - start)), max(pull, s.tension()), max(top, theta)
-            if plane is None and s.released is not None:
-                plane = math.degrees(s.parabola.pitch(s.fly_t) - s.parabola.pitch(s.fly_t - LOG_DT)) / LOG_DT
-                carried = np.cross((math.radians(plane), 0, 0), d.subtree_com[1] - d.xpos[s.cabin])  # the box's speed there
-            if after is None and T >= s.release_s + 2:  # 2 s after letting go, nothing pushing it
-                after = np.linalg.norm(d.sensor("com_vel").data - carried)
-    R, c = s.box_frame(), d.xpos[s.cabin]  # the lowest shell's bottom, above the box floor (in the box's frame)
-    low = min((R.T @ (d.geom_xpos[g] - c))[2] - m.geom_size[g][0] for g in s.shells) + setup["flight"]["box_m"][2] / 2
-    check(held < 0.005 and pull > 1, f"held by {len(s.strings)} strings through 1 g and 1.8 g as the plane pitches up to "
-          f"{math.degrees(top):.0f} deg: the chain stays within {held * 1000:.1f} mm of its place in the box, strings pull up to "
-          f"{pull:.1f} N")
-    check(after < 0.001 and abs(s.release_spin - plane) < 0.3,
-          f"let go at T+{s.released:.1f} s (no jitter): it leaves turning with the plane ({s.release_spin:+.2f} deg/s, the "
-          f"plane {plane:+.2f}) and moving with the box where it was held: 2 s later {after * 1000:.2f} mm/s off that")
-    check(s.landing is not None and s.dip < FLIGHT["net_height_mm"] / 1000 and low > 0,
-          f"the pull-out drops it onto the net at {s.landing:.2f} m/s; it sinks {s.dip * 1000:.0f} mm of the net's "
-          f"{FLIGHT['net_height_mm']} mm and never reaches the box floor")
-    m, d = load(**setup_file.build_args(setup))
-    s = Session(m, d, None, setup)
     s.fly(setup["sequence"], setup["move_s"], setup["hold_s"], hyper_s=7)
-    turned = None
     with contextlib.redirect_stdout(io.StringIO()):
         while s.fly_t is not None:
             s.advance()
-            if turned is None and s.keys is not None and s.seq_t >= s.duration():
-                turned = s.turned  # the turn as the sequence ends, before the pull-out
-    check(turned is not None and s.landing is not None, f"with the jitter and the turn sequence, it flies and lands")
-    print(f"  info  ... and turns {turned:+.1f} deg about the box's vertical by the sequence's end (-39.1 in perfect zero g, "
-          f"let go at rest); {s.flight_result()}")
+    check(s.landing is not None, f"the turn setup flies the whole parabola in the bay and lands: {s.flight_result()}")
+    print("  info  hold and release: Task 5")
     p = Play_parabola(7, False, 1, 0.38)
     check(abs(-p.at(p.t0 + 5)[1][2] - 0.38) < 1e-9 and abs(math.degrees(p.top) - math.degrees(math.atan(0.62))) < 1e-9,
           f"a Mars parabola holds 0.38 g and pitches over less: nose up {math.degrees(p.top):.1f} deg (zero g: "

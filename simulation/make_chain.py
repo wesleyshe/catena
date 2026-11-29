@@ -11,15 +11,15 @@ Kinematics (measured from 'V8.2 module and engines.3dm', see ../hardware/AGENTS.
   m{i+1}    next base, one pitch above, joint m{i+1}_yaw about +Z (its yaw horn is bolted to the hub).
 The ends are the plasma engines (make_ends.py): the bottom one (ee1) on module 1's yaw servo m1_yaw, the top one
 (m12) on its own yaw servo m12_yaw, with no pitch servo or arm. So the 12 bodies m1-m12 and ee1 have 23 joints.
-The flight box (make_box.py): the acrylic box on the plane with a net across it, and strings that hold the chain still
-in the middle until the run (flight.py) lets them go at zero g, all on one body, "cabin", that turns with the plane.
+The bay (make_bay.py): our bay on the A310, on one body, "cabin", that turns with the plane; the chain starts held in
+its middle (flight.py runs the parabola).
 """
 import argparse
 import math
 import os
 import xml.etree.ElementTree as ET
 
-import make_box
+import make_bay
 import make_ends
 from spec import FLIGHT, HW, MASS, SERVO, SPEC, v
 
@@ -61,27 +61,23 @@ CORE_BOX = ((-0.001825, -0.002545, -0.01425), (0.018425, 0.01933, 0.0203))  # bo
                                                                             # half-size (V8.2 CAD mesh bounds, 2026-11-29)
 ARM_BOX = ((0, 0, 0.02165), (0.031857, 0.005, 0.02665))                     # the C-handle and its screws (V8.2 CAD)
 BASE_RGBA, ARM_RGBA = "0.78 0.78 0.80 1", "0.20 0.45 0.95 1"
-# The flight box's numbers are at the top of make_box.py.
+# The bay's numbers are at the top of make_bay.py (its shape in meshes/bay.json).
 
 
 def build(air=False, flight=None, thrust_N=None):
-    """air: cabin air drag on the shells. thrust_N: each engine's push at full throttle (None: spec.toml [engine]). flight: {"box_m": [along, across, height], "strings": [modules], "roll_deg": 0}
-    puts the chain in the flight box (its floor at z = 0, centred, the net across it), straight in the middle and rolled
-    roll_deg about its length (90: the pitch axes across the cabin, along the plane's pitch axis), with four strings per
-    listed module: to the top and bottom edges of the box's long sides, fanned out along the chain (STRING_FAN), the
-    bottom ones through the net. flight.py holds and releases them. Without a flight it floats in zero gravity."""
+    """air: cabin air drag on the shells. thrust_N: each engine's push at full throttle (None: spec.toml [engine]). flight: a setup's [flight]
+    puts the chain in the bay (its extra padding's top at z = 0), straight along the cabin with the middle of m3 and m9 at
+    make_bay.HOLD, rolled roll_deg about its length (90: the pitch axes across the cabin, along the plane's pitch axis).
+    Without a flight it floats in zero gravity with nothing around it."""
     p, n = PRESETS["original14"], N_MODULES
     s = p["pitch"] / CAD_PITCH                   # geometric scale of the meshes, the shell and the mass boxes (1)
     kp = p["torque"] / math.radians(KP_SATURATE)
     damping = p["torque"] / p["speed"]           # servo slows to its no-load speed at stall torque
     span = ((n - 1) * p["pitch"] - make_ends.BOTTOM[0] + make_ends.TOP[1]) / p["pitch"]  # engine tip to tip, in pitches
     height = span * p["pitch"] / 2 + 2 * R_SHELL * s  # float height: clear of where a floor would be
+    start_y = -(n - 1) * p["pitch"] / 2      # m1 along world y: the 12 modules centred on y = 0
     if flight:
-        along, across, tall = flight["box_m"]
-        if span * p["pitch"] > along or 2 * R_SHELL * s > min(across, tall):
-            raise ValueError(f"the chain ({span * p['pitch']:.2f} m) doesn't fit in a {along:g} x {across:g} x {tall:g} m box")
-        height = (FLIGHT["net_height_mm"] / 1000 + R_SHELL * s + 0.002 if flight.get("on_net")  # lying on the net
-                  else make_box.held_height(flight["box_m"]))  # held in the middle of the room above the net
+        height, start_y = make_bay.HOLD[2], -5 * p["pitch"]  # in the bay: m3 and m9 either side of where it's held
     roll = math.radians(CHAIN_ROLL + (flight.get("roll_deg", 0.0) if flight else 0.0))  # in the box it can roll
     weighed = p.get("module_masses") or []
     if weighed and len(weighed) != n - 1:
@@ -95,7 +91,7 @@ def build(air=False, flight=None, thrust_N=None):
     fluid = dict(density=v(FLIGHT["cabin_air_kg_m3"]), viscosity=v(1.8e-5)) if air else {}
     ET.SubElement(root, "option", gravity="0 0 0", timestep=v(p["timestep"]), integrator="RK4", **fluid)
     center = v(0, 0, height)
-    extent = max(flight["box_m"]) if flight else span * p["pitch"]  # the viewer frames the whole chain, or the box
+    extent = 3.0 if flight else span * p["pitch"]  # the viewer frames the whole chain, or the bay
     ET.SubElement(root, "statistic", center=center, extent=v(extent))
     vis = ET.SubElement(root, "visual")
     ET.SubElement(vis, "global", offwidth="1600", offheight="1200", azimuth="0", elevation="-25")  # viewer starts side-on
@@ -120,27 +116,27 @@ def build(air=False, flight=None, thrust_N=None):
     ET.SubElement(asset, "material", name="grid", texture="grid", texrepeat="5 5", texuniform="true", reflectance="0.1")
     for name in ("base_first", "base_mid", "arm", "engine_bottom", "engine_top"):
         ET.SubElement(asset, "mesh", name=name, file=f"{name}.stl", scale=v(s, s, s), inertia="shell")
+    if flight:
+        make_bay.assets(asset)
 
     world = ET.SubElement(root, "worldbody")
     ET.SubElement(world, "light", directional="true", pos="0 0 3", dir="0 0 -1", diffuse="0.5 0.5 0.5")
     rolling = ROLLING_RESISTANCE * R_SHELL * s  # the floor's and the net's rolling friction
     if flight:  # the cabin joins the world after the chain, so m1 stays body 1
-        cabin = make_box.cabin(flight["box_m"], rolling)
+        cabin = make_bay.cabin(rolling)
     imu = min(SPEC["imu"]["module"], n)
     parent = world
     yaw_limits = dict(range=v(-math.radians(YAW_RANGE), math.radians(YAW_RANGE)))
     for i in range(1, n + 1):
         base_mass = weighed[i - 1] - p["arm_mass"] if weighed and i < n else p["base_mass"]  # a weighed module has its arm
         if i == 1:  # module frame: x = pitch axis, z = along the chain -> world +Y, rolled by CHAIN_ROLL
-            body = ET.SubElement(parent, "body", name="m1", pos=v(0, -(n - 1) * p["pitch"] / 2, height),
+            body = ET.SubElement(parent, "body", name="m1", pos=v(0, start_y, height),
                                  xyaxes=v(math.sin(roll), 0, math.cos(roll), math.cos(roll), 0, -math.sin(roll)))
             ET.SubElement(body, "freejoint", name="root")
             first = body
         else:
             body = ET.SubElement(parent, "body", name=f"m{i}", pos=v(0, 0, p["pitch"]))
             ET.SubElement(body, "joint", dict(name=f"m{i}_yaw", axis="0 0 1", **yaw_limits))
-        if flight and i in flight["strings"]:  # where its strings tie on
-            make_box.tie_ons(body, i, n, p["pitch"], flight["box_m"], roll, R_SHELL, s)
         if i == n:  # the top engine: its own yaw servo (m12_yaw), no pitch servo, no arm
             make_ends.top(body)
             break
@@ -176,9 +172,6 @@ def build(air=False, flight=None, thrust_N=None):
     for i in range(1, n):
         ET.SubElement(contact, "exclude", body1=f"m{i}", body2=f"m{i + 1}")
 
-    if flight and flight["strings"]:
-        make_box.strings(root, cabin, flight, n, p["pitch"])
-
     sensor = ET.SubElement(root, "sensor")
     ET.SubElement(sensor, "subtreecom", name="com", body="m1")
     ET.SubElement(sensor, "subtreelinvel", name="com_vel", body="m1")
@@ -193,11 +186,10 @@ def build(air=False, flight=None, thrust_N=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--air", action="store_true", help="cabin air drag on the shells")
-    ap.add_argument("--box", action="store_true", help="in the flight box, size in hardware/spec.toml (no strings)")
+    ap.add_argument("--bay", action="store_true", help="in the bay on the plane (meshes/bay.json)")
     ap.add_argument("-o", "--out", default=os.path.join(HERE, "chain.xml"))
     a = ap.parse_args()
     with open(a.out, "w") as f:
-        box = dict(box_m=[x / 1000 for x in FLIGHT["box_mm"]], strings=[]) if a.box else None
-        f.write(build(a.air, flight=box) + "\n")
+        f.write(build(a.air, flight={"roll_deg": 0.0} if a.bay else None) + "\n")
     p = PRESETS["original14"]
     print(f"wrote {a.out}: {N_MODULES} modules ({p['servo']}, {p['torque']} N·m, {p['pitch'] * 100:g} cm pitch)")

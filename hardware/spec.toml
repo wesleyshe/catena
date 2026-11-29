@@ -49,6 +49,9 @@ pitch_deg = 45                # the plane's nose-up as zero g begins, and nose-d
                               # attitude in Novespace's flight data)
 net_height_mm = 300           # the net across the box, above its floor: the room it has to give in a landing (placeholder)
 net_sag_mm = 20               # how far the net gives under the chain at 1 g (placeholder until the net is chosen)
+padding_sink_mm = 5           # how far one module sinks into the bay's padding at 1 g (placeholder until drop-tested)
+padding_damping = 0.6         # the padding's damping ratio: a bounce of e = 0.25 (Wesley's pick from a MuJoCo drop
+                              # test, 2026-11-29; drop a module on the real mats: e = sqrt(rebound height / drop height))
 cabin_air_kg_m3 = 1.0         # cabin air density (cabin at 825 hPa, ITF §3.2); used when air drag is on
 
 # Software: add servo IDs, turning directions and zero offsets here once they're measured on the chain.
