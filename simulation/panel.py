@@ -317,7 +317,8 @@ class Panel:
         try:
             f = self.flight_fields()
             spin = [float(v.get()) for v in self.spin]
-        except (ValueError, tk.TclError) as e:  # a box holding something that isn't a number
+            setup_file.read_flight("the Flight box", f, setup_file.N_MODULES)  # the same rules as a setup file
+        except (ValueError, tk.TclError) as e:  # a box holding something that isn't a number, or a timeline that can't fly
             self.status.set(f"check the Flight numbers: {e}")
             return
         self.manual = manual

@@ -83,6 +83,12 @@ def check_window():
     fly = [c for c in sent if c["cmd"] == "fly"]
     check(fly and fly[-1].get("zero_g_s") == 10.0, f"Zero g s set to 10 in the window: Play sends fly with zero_g_s = "
           f"{fly[-1].get('zero_g_s') if fly else 'no fly sent'}")
+    p.flight_vars["pullup_s"].set(5.0)
+    sent.clear()
+    p.play()
+    check(not [c for c in sent if c["cmd"] == "fly"] and "pullup_s" in p.status.get(),
+          f"a pull-up shorter than its ramps in the window: Play doesn't fly, it says: {p.status.get()}")
+    p.flight_vars["pullup_s"].set(23.0)
     sent.clear()
     p.engine_throttle["ee12"].set(0.5)
     p.fire("ee12")
@@ -111,11 +117,22 @@ def check_setup_files():
               and refused('speed = 0\n', "speed") and refused('move_s = 0\n', "move_s") and refused('hold_s = -1\n', "hold_s")
               and refused('speed = \n', "bad.toml") and refused('sequence = "."\n', "sequences"),
               "setup files: a misspelt key, a missing sequence, timings that can't play and bad TOML are refused, naming the problem")
+        cant = (("[flight]\npullup_s = 5.0\n", "pullup_s"), ("[flight]\nzero_g_s = 0.0\n", "zero_g_s"),
+                ("[flight]\nrelease_s = -1.0\n", "release_s"), ("[flight]\nrelease_s = 2.0\nstart_s = 1.0\n", "start_s"),
+                ("[flight]\nhands = [3, 3]\n", "hands"), ("[flight]\nhands = [0, 9]\n", "hands"),
+                ("start_pose = [" + ", ".join(["0.0"] * 23) + "]\n", "start_pose"), ("[flight]\nlevel_g = 1.5\n", "level_g"))
+        flew = [k for text, k in cant if not refused(text, k)]
+        check(not flew, "setup files with a timeline that can't fly are refused, naming the key: a pull-up shorter than its "
+              "ramps, no zero g, a release before zero g, the sequence before the release, one hand twice or off the chain, "
+              "a start pose that isn't 24 angles, more than 1 g" + (f" (not refused: {', '.join(flew)})" if flew else ""))
         gone = ('preset = "feetech85"\n', 'modules = 6\n', 'slip_ring = true\n', 'gravity_m_s2 = 9.81\n',
-                '[ee1]\ntype = "anchor"\n', '[ee12]\ntype = "thruster"\n', '[rod]\ndiameter_mm = 35.0\n')
-        missed = [g.split()[0] for g in gone if not refused(g, "removed in the flight revamp")]
+                '[ee1]\ntype = "anchor"\n', '[ee12]\ntype = "thruster"\n', '[rod]\ndiameter_mm = 35.0\n',
+                '[flight]\nbox_m = [2.0, 1.3, 1.9]\n', '[flight]\nstrings = [1, 12]\n', '[flight]\non_net = true\n',
+                '[flight]\nhyper_s = 23.0\n')
+        missed = [g.split("\n")[-2].split()[0] if g.startswith("[flight]") else g.split()[0] for g in gone
+                  if not refused(g, "removed in the flight revamp")]
         check(not missed, "setup files from before the flight revamp: preset, modules, slip ring, gravity, end effectors "
-              "and the rod are refused, saying they were removed" + (f" (not refused: {', '.join(missed)})" if missed else ""))
+              "the rod, the box, its strings, on_net and hyper_s are refused, saying they were removed" + (f" (not refused: {', '.join(missed)})" if missed else ""))
         path = os.path.join(tmp, "round.toml")
         mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True, engines={"thrust_N": 0.02},
                               start_pose=[10.0] * 24,

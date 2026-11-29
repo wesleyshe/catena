@@ -56,6 +56,8 @@ from spec import FLIGHT, REPO, SEQ_DIR, SETUP_DIR, SPEC  # sequences are at the 
 DEFAULTS = dict(sequence="", move_s=3.0, hold_s=1.0, speed=1.0, playback=1.0, spin_deg_s=[0.0, 0.0, 0.0], air=False,
                 start_pose=[], engines={}, flight={})
 TABLES = ("engines", "flight")
+REMOVED_FLIGHT = dict(box_m="the bay's size is the CAD's", strings="it's held by the crew member's hands",
+                      on_net="it always starts held in the middle of the bay", hyper_s="it's pullup_s and pullout_s now")
 ENGINE_DEFAULTS = dict(thrust_N=float(SPEC["engine"]["thrust_N"]))  # [engines]: each engine's push at full throttle
 REMOVED = ("preset", "modules", "slip_ring", "gravity_m_s2", "ee1", f"ee{N_MODULES}", "rod")  # 2026-11-29: every run a flight
 FLIGHT_DEFAULTS = dict(level_s=float(FLIGHT["level_s"]), pullup_s=float(FLIGHT["pullup_s"]), zero_g_s=float(FLIGHT["zero_g_s"]),
@@ -90,8 +92,13 @@ def value(name, key, val, default):
 
 
 def read_flight(name, val, n):
-    """A setup's [flight], every key filled in from FLIGHT_DEFAULTS."""
-    if not isinstance(val, dict) or set(val) - set(FLIGHT_DEFAULTS):
+    """A setup's [flight], every key filled in from FLIGHT_DEFAULTS; refuses a timeline that can't fly."""
+    if not isinstance(val, dict):
+        raise ValueError(f"{name}: [flight] is a table: write [flight] and then its keys")
+    for key in set(val) & set(REMOVED_FLIGHT):
+        raise ValueError(f"{name}: [flight] {key!r} was removed in the flight revamp (2026-11-29): the box and its strings "
+                         f"are gone and a crew member holds the chain ({REMOVED_FLIGHT[key]}); delete it from the file")
+    if set(val) - set(FLIGHT_DEFAULTS):
         raise ValueError(f"{name}: [flight] keys are {', '.join(FLIGHT_DEFAULTS)}")
     out = {}
     for key, default in FLIGHT_DEFAULTS.items():
@@ -103,8 +110,17 @@ def read_flight(name, val, n):
             out[key] = sorted(got)
         else:
             out[key] = value(name, f"[flight] {key}", val.get(key, default), default)
-    if out["release_s"] < 0 or out["start_s"] < 0 or not 0 <= out["level_g"] <= 1:
-        raise ValueError(f"{name}: [flight] needs release_s and start_s 0 or more, level_g 0 to 1")
+    ramps = out["ramp_up_s"] + out["ramp_down_s"]
+    for key, ok, rule in (("ramp_up_s", out["ramp_up_s"] > 0, "more than 0"), ("ramp_down_s", out["ramp_down_s"] > 0, "more than 0"),
+                          ("pullup_s", out["pullup_s"] >= ramps, f"at least its two ramps ({ramps:g} s)"),
+                          ("pullout_s", out["pullout_s"] >= ramps, f"at least its two ramps ({ramps:g} s)"),
+                          ("zero_g_s", out["zero_g_s"] > 0, "more than 0"), ("level_s", out["level_s"] >= 0, "0 or more"),
+                          ("hyper_g", out["hyper_g"] >= 1, "1 or more"), ("pitch_deg", 0 <= out["pitch_deg"] < 90, "0 to 90"),
+                          ("level_g", 0 <= out["level_g"] <= 1, "0 to 1"),
+                          ("release_s", 0 <= out["release_s"] < out["zero_g_s"], "from 0 (zero g reached) to before zero g ends"),
+                          ("start_s", out["start_s"] >= out["release_s"], f"at or after release_s ({out['release_s']:g} s)")):
+        if not ok:
+            raise ValueError(f"{name}: [flight] {key} = {out[key]:g}: it must be {rule}")
     return out
 
 
