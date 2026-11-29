@@ -126,7 +126,8 @@ def build(air=False, flight=None, thrust_N=None):
     ET.SubElement(world, "light", directional="true", pos="0 0 3", dir="0 0 -1", diffuse="0.5 0.5 0.5")
     rolling = ROLLING_RESISTANCE * R_SHELL * s  # the floor's and the net's rolling friction
     if flight:  # the cabin joins the world after the chain, so m1 stays body 1
-        cabin = make_bay.cabin(rolling, hands=[(0.0, start_y + (k - 1) * p["pitch"]) for k in flight.get("hands", (3, 9))])
+        cabin = make_bay.cabin(rolling, hands=[(0.0, start_y + (k - 1) * p["pitch"], make_bay.HOLD[2])
+                                                for k in flight.get("hands", (3, 9))])
     imu = min(SPEC["imu"]["module"], n)
     parent = world
     yaw_limits = dict(range=v(-math.radians(YAW_RANGE), math.radians(YAW_RANGE)))

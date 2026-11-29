@@ -1,19 +1,21 @@
 """The flight: one parabola of the Novespace A310 (Parabola: the g and the plane's pitch over time, every duration a
 setup's [flight] setting, the defaults in the spec's [flight]), and Session's methods for the run in the bay (Flight):
-the crew member holding the chain in its start shape and letting go when zero g is reached, the cabin turning with the
-plane, the gap to the bay, the servos going limp in the pull-out, the landing, and what the readouts and the viewer's
-big text say.
+the chain in its start shape lying on the padding with the crew member kneeling beside it through the pull-up; at zero g
+they stand up, bring it to the middle of the bay and let go, then fade out; the cabin turning with the plane, the gap
+to the bay, the servos going limp in the pull-out, the landing, and what the readouts and the viewer's big text say.
 """
 import math
 
 import mujoco
 import numpy as np
 
+import make_bay
 from sequence import LOG_DT
 from spec import FLIGHT
 
 AXES = dict(x=(1, 0, 0), y=(0, 1, 0), z=(0, 0, 1))  # world axes: x across the start pose, y along it, z vertical
 TOUCH = 0.001       # m: the chain this close to a bay part (padding, net, post, wall) touches it
+REST = 0.002        # m: at a reset the chain is lowered onto the padding until it's this far above it
 
 
 def pitch_matrix(theta):
@@ -105,6 +107,46 @@ class Flight:
                 self.m.eq_data[e, 6:10] = rel
             self.d.eq_active[e] = on
 
+    def rest_on_padding(self):
+        """Lower the chain straight down (the cabin level, as at a reset) until it's REST above the extra padding."""
+        mujoco.mj_forward(self.m, self.d)
+        fromto = np.zeros(6)
+        gap = min(mujoco.mj_geomDistance(self.m, self.d, c, p, 3.0, fromto) for c in self.shells for p in self.padding)
+        self.d.qpos[self.m.jnt_qposadr[self.m.joint("root").id] + 2] -= gap - REST
+        mujoco.mj_forward(self.m, self.d)
+
+    def crew_pose(self, stand):
+        """The crew member's figure: kneeling (stand 0) to standing (1), hands on the held modules where they are now."""
+        if not self.crew:
+            return
+        R, c = self.bay_frame(), self.d.xpos[self.cabin]
+        hands = [R.T @ (self.d.xpos[self.m.eq_obj1id[e]] - c) + make_bay.HOLD for e in self.hands]
+        parts, (head, _) = make_bay.crew_segments(stand, hands)
+        for g, (a, b, _) in zip(self.crew, parts):
+            pos, quat, half = make_bay.capsule(a, b)
+            self.m.geom_pos[g], self.m.geom_quat[g], self.m.geom_size[g, 1] = np.subtract(pos, make_bay.HOLD), quat, half
+        self.m.geom_pos[self.crew_head] = np.subtract(head, make_bay.HOLD)
+        self.stand = stand
+
+    def crew_seen(self, share):
+        """How visible the crew member is: 1 as built (see-through), 0 gone."""
+        if self.crew:
+            self.m.geom_rgba[self.crew + [self.crew_head], 3] = self.crew_alpha * share
+
+    def lifting(self, T):
+        """At zero g, the crew member stands up and brings the chain to the middle of the bay over lift_s: each hand's weld
+        target moves up, smoothly, until the held modules' middle is at HOLD (the cabin body's origin)."""
+        if self.lift is None:  # starting: where each weld holds now, and how far the chain has to go (cabin frame)
+            R, c = self.bay_frame(), self.d.xpos[self.cabin]
+            mid = np.mean([R.T @ (self.d.xpos[self.m.eq_obj1id[e]] - c) for e in self.hands], axis=0)
+            self.lift = [(e, self.m.eq_data[e, 3:6].copy(), R.T @ self.d.xmat[self.m.eq_obj1id[e]].reshape(3, 3))
+                         for e in self.hands], -mid
+        welds, way = self.lift
+        up = 0.5 - 0.5 * math.cos(math.pi * min(1.0, T / self.lift_s))
+        for e, at, M in welds:  # the cabin, seen from the module, moves the other way
+            self.m.eq_data[e, 3:6] = at - M.T @ (up * way)
+        self.crew_pose(up)
+
     def hand_force(self):
         """The hands' largest pull on the chain (N)."""
         rows = (self.d.efc_type == mujoco.mjtConstraint.mjCNSTR_EQUALITY) & np.isin(self.d.efc_id, self.hands)
@@ -135,8 +177,9 @@ class Flight:
         return best
 
     def fly(self, path="", move=3.0, hold=1.0, manual=False, spin=None, **timing):
-        """Fly one parabola from here (Reset first for a fresh take): held in its start shape through level flight and
-        the pull-up, let go release_s after zero g is reached (with the setup's spin at release added to what it keeps
+        """Fly one parabola from here (Reset first for a fresh take): on the padding in its start shape, held, through
+        level flight and the pull-up; at zero g brought to the middle of the bay over lift_s and let go release_s after
+        zero g is reached (with the setup's spin at release added to what it keeps
         from the plane), the sequence from start_s after zero g, limp in the pull-out, onto the padding. timing: any of
         the setup's [flight] keys, for this flight only; spin: [x, y, z] deg/s at release (default: the setup's).
         manual: no sequence, and it's held until let_go()."""
@@ -145,6 +188,7 @@ class Flight:
         f = {**self.flight, **timing}
         self.parabola = Parabola(f)
         self.release_s, self.start_s, self.pending = f["release_s"], f["start_s"], (path, move, hold)
+        self.lift_s, self.fade_s, self.lift = f["lift_s"], f["fade_s"], None
         self.extra_spin = list(spin) if spin is not None else list(self.setup["spin_deg_s"]) if self.setup else [0.0] * 3
         if manual:
             self.release_s, self.pending = math.inf, None
@@ -173,8 +217,12 @@ class Flight:
         if self.cabin >= 0:  # the cabin's angle and rate, so what rests on it moves with it
             self.d.qpos[self.cabin_q] = theta
             self.d.qvel[self.cabin_v] = (self.parabola.pitch(self.fly_t + 0.005) - self.parabola.pitch(self.fly_t - 0.005)) / 0.01
+        if self.released is None and T >= 0 and self.hands:
+            self.lifting(T)
         if self.released is None and T >= self.release_s:
             self.let_go()
+        if self.released is not None and self.crew:  # once let go, the crew member fades out
+            self.crew_seen(max(0.0, 1 - (T - self.released) / self.fade_s) if self.fade_s > 0 else 0.0)
         if self.pending and T >= self.start_s:
             if self.pending[0]:
                 self.play(*self.pending)

@@ -9,6 +9,7 @@ import copy
 import glob
 import os
 import subprocess
+import textwrap
 import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
@@ -23,7 +24,8 @@ TIMINGS = (("level_s", "Level s", 0, 30, 1), ("pullup_s", "Pull-up s", 2, 60, 1)
            ("pullout_s", "Pull-out s", 2, 60, 1), ("ramp_up_s", "1↔1.8 g ramp s", 0.5, 10, 0.5),
            ("ramp_down_s", "1.8↔0 g ramp s", 0.5, 10, 0.5), ("hyper_g", "Pull-up g", 1, 3, 0.1),
            ("pitch_deg", "Nose-up °", 0, 60, 1), ("level_g", "g in zero g", 0, 1, 0.01),
-           ("release_s", "Let go at T+ s", 0, 20, 0.1), ("start_s", "Sequence at T+ s", 0, 20, 0.1),
+           ("lift_s", "Stand up s", 0.1, 10, 0.1), ("release_s", "Let go at T+ s", 0, 20, 0.1),
+           ("start_s", "Sequence at T+ s", 0, 20, 0.1), ("fade_s", "Fade out s", 0, 10, 0.1),
            ("roll_deg", "Roll °", -180, 180, 15))  # the [flight] numbers with a field: key, label, low, high, step
 COUNTDOWN_S = 5  # the Countdown s box starts here: Play and Restart show T-5 ... T-1 in the viewer first
 FIRST_SEQ = "fold_sequence.csv"  # picked when the window opens: it plays on the bare chain
@@ -31,6 +33,13 @@ FIRST_SEQ = "fold_sequence.csv"  # picked when the window opens: it plays on the
 
 def spinbox(parent, var, lo, hi, step, width=6, **kw):
     return ttk.Spinbox(parent, from_=lo, to=hi, increment=step, textvariable=var, width=width, **kw)
+
+
+def readout_text(info, width=80):
+    """The viewer's readouts as the window shows them: one per line, the values lined up, long ones wrapped."""
+    pad = max(map(len, info)) + 2
+    return "\n".join(textwrap.fill(str(v), width, initial_indent=f"{k:<{pad}}", subsequent_indent=" " * pad)
+                     for k, v in info.items())
 
 
 class Panel:
@@ -317,7 +326,7 @@ class Panel:
         try:
             f = self.flight_fields()
             spin = [float(v.get()) for v in self.spin]
-            setup_file.read_flight("the Flight box", f, setup_file.N_MODULES)  # the same rules as a setup file
+            setup_file.read_flight("the Flight section", f, setup_file.N_MODULES)  # the same rules as a setup file
         except (ValueError, tk.TclError) as e:  # a box holding something that isn't a number, or a timeline that can't fly
             self.status.set(f"check the Flight numbers: {e}")
             return
@@ -372,7 +381,7 @@ class Panel:
             self.send_playback()
             self.send_camera()
         if info:
-            self.status.set("\n".join(f"{k:<11}{v}" for k, v in info.items()))
+            self.status.set(readout_text(info))
             # by hand while the viewer says so: it has a "by hand" line only while a parabola started by hand is flying,
             # so not during its countdown (which reads "not flying") and not once it's over or stopped
             self.manual = "by hand" in info

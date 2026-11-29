@@ -54,29 +54,55 @@ def assets(asset):
         ET.SubElement(asset, "mesh", name=f"bay_look{k}", file=vis["mesh"])
 
 
+# The crew member's two poses, cabin frame (m, from the extra padding's top; x from where they stand, CREW_X; y from the
+# middle of the held modules): kneeling beside the chain lying on the padding (through the pull-up), and standing with
+# it held in the middle of the bay. Their arms reach from the shoulder to each held module.
+KNEEL = dict(foot=(-0.30, 0.06), knee=(0.10, 0.06), hip=(0.05, 0.48), pelvis=(0.08, 0.55), neck=(0.40, 0.80),
+             head=(0.58, 0.92), shoulder=(0.40, 0.80))
+STAND = dict(foot=(0.0, 0.06), knee=(0.0, 0.46), hip=(0.0, 0.86), pelvis=(0.0, 0.95), neck=(0.0, 1.40),
+             head=(0.0, 1.63), shoulder=(0.0, 1.42))
+
+
+def crew_segments(stand, hands):
+    """The crew member's capsules [(from, to, radius)] (shins, thighs, torso, one arm per hand) and head (centre, radius),
+    in the cabin frame from the extra padding's top. stand: 0 kneeling, 1 standing, in between on the way up. hands:
+    (x, y, z) of each held module's centre."""
+    mid = sum(h[1] for h in hands) / len(hands)
+    at = {k: (CREW_X + KNEEL[k][0] + stand * (STAND[k][0] - KNEEL[k][0]), KNEEL[k][1] + stand * (STAND[k][1] - KNEEL[k][1]))
+          for k in KNEEL}
+    point = lambda k, dy: (at[k][0], mid + dy, at[k][1])
+    legs = [(point(a, side), point(b, side), 0.06) for a, b in (("foot", "knee"), ("knee", "hip")) for side in (-0.11, 0.11)]
+    arms = [(point("shoulder", 0.2 if y > mid else -0.2), (x - 0.05, y, z), 0.04) for x, y, z in hands]
+    return legs + [(point("pelvis", 0), point("neck", 0), 0.14)] + arms, (point("head", 0), 0.11)
+
+
+def capsule(a, b):
+    """A capsule from a to b as MuJoCo keeps it: its centre, its quaternion (its z along a -> b), its half-length."""
+    d = [q - p for p, q in zip(a, b)]
+    length = math.sqrt(sum(x * x for x in d))
+    u = [x / length for x in d]
+    q = (1 + u[2], -u[1], u[0], 0.0) if u[2] > -1 + 1e-9 else (0.0, 1.0, 0.0, 0.0)
+    n = math.sqrt(sum(x * x for x in q))
+    return [(p + r) / 2 for p, r in zip(a, b)], [x / n for x in q], length / 2
+
+
 def crew(body, hands):
-    """The crew member: a see-through picture (no mass, touches nothing), standing on the extra padding beside the chain,
-    on its aisle side, hands on the held modules. hands: (x, y) of each held module in the world when the cabin is level
-    (the chain lies along y at the hold height). Positions here are in the cabin body's frame (from HOLD)."""
-    look = dict(type="capsule", rgba=CREW_RGBA, contype="0", conaffinity="0", mass="0", group="1")
-    hz, x = HOLD[2], CREW_X                    # the hold's height; where they stand, across the cabin
-    mid = sum(y for _, y in hands) / len(hands)
-    rel = lambda px, py, pz: (px - HOLD[0], py - HOLD[1], pz - HOLD[2])
-    parts = [((x, mid - 0.11, 0.06), (x, mid - 0.11, 0.86), 0.06), ((x, mid + 0.11, 0.06), (x, mid + 0.11, 0.86), 0.06),
-             ((x, mid, 0.95), (x, mid, 1.40), 0.14)]
-    for k, (hxx, hy) in enumerate(hands):  # each arm: from the shoulder to the hand on the module
-        shoulder = (x, mid + (0.2 if hy > mid else -0.2), 1.42)
-        parts.append((shoulder, (hxx - 0.05, hy, hz), 0.04))
-    for k, (a, b, r) in enumerate(parts):
-        ET.SubElement(body, "geom", name=f"crew{k}", fromto=v(*rel(*a), *rel(*b)), size=v(r), **look)
-    ET.SubElement(body, "geom", name="crew_head", type="sphere", pos=v(*rel(x, mid, 1.63)), size="0.11", rgba=CREW_RGBA,
-                  contype="0", conaffinity="0", mass="0", group="1")
+    """The crew member: a see-through picture (no mass, touches nothing), standing on the extra padding beside the chain
+    held in the middle of the bay, on its aisle side. hands: (x, y, z) of each held module, cabin frame. flight.py poses
+    them at run time (kneeling by the chain on the padding, standing up with it) and fades them out once they let go.
+    Positions here are in the cabin body's frame (from HOLD)."""
+    look = dict(rgba=CREW_RGBA, contype="0", conaffinity="0", mass="0", group="1")
+    rel = lambda p: [x - h for x, h in zip(p, HOLD)]
+    parts, (head, r) = crew_segments(1.0, hands)
+    for k, (a, b, radius) in enumerate(parts):
+        ET.SubElement(body, "geom", name=f"crew{k}", type="capsule", fromto=v(*rel(a), *rel(b)), size=v(radius), **look)
+    ET.SubElement(body, "geom", name="crew_head", type="sphere", pos=v(*rel(head)), size=v(r), **look)
 
 
 def cabin(rolling, looks=True, hands=()):
     """The cabin body, at HOLD: 10 t, on hinge cabin_pitch about x, with the bay's collision parts (massless: the cabin is
     moved, never pushed), its look (looks=False leaves it out, and needs no mesh assets), the crew member holding the
-    modules at hands, and a camera."""
+    modules at hands ((x, y, z) of each, cabin frame), and a camera."""
     body = ET.Element("body", name="cabin", pos=v(*HOLD))
     ET.SubElement(body, "inertial", pos="0 0 0", mass="1e4", diaginertia="1e4 1e4 1e4")
     ET.SubElement(body, "joint", name="cabin_pitch", type="hinge", axis="1 0 0", damping="0", armature="0", frictionloss="0")

@@ -5,10 +5,13 @@ import os
 import sys
 import tempfile
 
+import mujoco
+
+import panel
 import setup_file
 from flight import Parabola
 from sequence import read_sequence
-from viewer import Commands
+from viewer import Commands, overlay
 from checks.common import CHECK_SETUPS, FOLD_SEQ, HERE, check, load
 
 
@@ -30,6 +33,15 @@ def check_countdown():
     again = c.ready(take, 3.0)
     check([x["cmd"] for x in again] == ["reset"] and c.left(3.0) == 5 and [x["cmd"] for x in c.ready([], 8.0)] == ["speed", "fly"],
           "Play again during the countdown starts a fresh one, and flies once")
+    info = {"time": "1.0 s", "turned, space": "+2.0 deg (turned is in the bay)", "flight": "pull-up, 1.80 g, T-12.0 s " * 6}
+    title = "1.8 g  pull-up  -  zero g in 12"
+    big = (mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOP, title, "")
+    with_window, alone = overlay(info, title, panel=True), overlay(info, title, panel=False)
+    text = panel.readout_text(info).splitlines()
+    check(with_window == [big] and big in alone and any(t[2] == "\n".join(info) for t in alone)
+          and all(len(line) <= 80 for line in text) and text[1].index("+2.0") == text[0].index("1.0 s") and len(text) > 3,
+          "with the control window open the sim screen shows only the status line (the countdown, the g and the phase); "
+          "the readouts go to the window, keys aligned and long lines wrapped")
     check_window()
 
 
@@ -72,7 +84,8 @@ def check_window():
     labels = {str(w.cget("text")) for w in widgets if "text" in w.keys()}
     gone = [t for t in ("Straighten", "Spin", "Stop spin", "Slip ring", "Gravity", "Hold", "In the flight box, m:") if t in labels
             or any(x.startswith(t) for x in labels if t in ("Rod", "Slip ring"))]
-    timing = ("level_s", "pullup_s", "zero_g_s", "pullout_s", "ramp_up_s", "ramp_down_s", "hyper_g", "pitch_deg", "release_s", "start_s")
+    timing = ("level_s", "pullup_s", "zero_g_s", "pullout_s", "ramp_up_s", "ramp_down_s", "hyper_g", "pitch_deg", "lift_s",
+              "release_s", "start_s", "fade_s")
     missing = [k for k in timing if k not in p.flight_vars]
     check(not gone and not missing, "the control window is flight-only: no Straighten, Spin, Slip ring, Gravity, end-effector "
           "or box controls, and a field for every timing" + (f" (still there: {gone})" if gone else "")
@@ -119,11 +132,14 @@ def check_setup_files():
               "setup files: a misspelt key, a missing sequence, timings that can't play and bad TOML are refused, naming the problem")
         cant = (("[flight]\npullup_s = 5.0\n", "pullup_s"), ("[flight]\nzero_g_s = 0.0\n", "zero_g_s"),
                 ("[flight]\nrelease_s = -1.0\n", "release_s"), ("[flight]\nrelease_s = 2.0\nstart_s = 1.0\n", "start_s"),
+                ("[flight]\nlift_s = 3.0\nrelease_s = 2.0\n", "release_s"), ("[flight]\nlift_s = 0.0\n", "lift_s"),
+                ("[flight]\nfade_s = -1.0\n", "fade_s"),
                 ("[flight]\nhands = [3, 3]\n", "hands"), ("[flight]\nhands = [0, 9]\n", "hands"),
                 ("start_pose = [" + ", ".join(["0.0"] * 23) + "]\n", "start_pose"), ("[flight]\nlevel_g = 1.5\n", "level_g"))
         flew = [k for text, k in cant if not refused(text, k)]
         check(not flew, "setup files with a timeline that can't fly are refused, naming the key: a pull-up shorter than its "
-              "ramps, no zero g, a release before zero g, the sequence before the release, one hand twice or off the chain, "
+              "ramps, no zero g, a release before zero g or before the chain is in the middle, no time to stand up, a negative fade, "
+              "the sequence before the release, one hand twice or off the chain, "
               "a start pose that isn't 24 angles, more than 1 g" + (f" (not refused: {', '.join(flew)})" if flew else ""))
         gone = ('preset = "feetech85"\n', 'modules = 6\n', 'slip_ring = true\n', 'gravity_m_s2 = 9.81\n',
                 '[ee1]\ntype = "anchor"\n', '[ee12]\ntype = "thruster"\n', '[rod]\ndiameter_mm = 35.0\n',

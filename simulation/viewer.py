@@ -1,6 +1,7 @@
 """The viewer window: MuJoCo's passive viewer (under mjpython on a Mac). It steps the Session in real time (or Playback x
-faster), takes the keys and the control window's commands (holding a take through its countdown), draws the readouts
-and the big text, and sends the readouts back to the control window 5 times a second.
+faster), takes the keys and the control window's commands (holding a take through its countdown), draws the status
+line (the countdown, the g and the phase) and sends the readouts to the control window 5 times a second. Opened without
+the control window (play.py --viewer), it draws the readouts too.
 
 Keyboard: PageUp / PageDown select module, Up / Down nudge its pitch, Right / Left nudge its yaw, Space pauses /
 resumes the physics. The selected module turns orange.
@@ -25,6 +26,14 @@ KEYS = dict(next=266, prev=267, pitch_up=265, pitch_down=264, yaw_up=262, yaw_do
 BASE_RGBA, SELECT_RGBA = (0.78, 0.78, 0.80, 1), (1.0, 0.6, 0.2, 1)
 CALL_OFF = ("pause", "stop", "reset", "quit")  # sent during a countdown, these call the take off
 WINDOW_NAME = "CATENA viewer"  # macOS saves the viewer window's size and place under this name, and reopens it there
+
+
+def overlay(info, title, panel):
+    """What the viewer draws: the status line in big type at the top, and the readouts at the top left only when no
+    control window shows them (panel False)."""
+    big = [(mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOP, title, "")] if title else []
+    table = [] if panel else [(None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "\n".join(info), "\n".join(info.values()))]
+    return table + big
 
 
 class Commands:
@@ -120,7 +129,7 @@ def run_viewer(s, panel_port=None):
     highlight()
     frame, next_readout = 2 * LOG_DT, 0.0  # 50 frames per second; readouts 5 times per second
     steps, shown = 0.0, (time.time(), data.time)  # steps owed this frame (playback); when the rate was last measured
-    commands, texts, count = Commands(), [], 0  # count: the countdown second on screen (0: none)
+    commands, table, count = Commands(), {}, 0  # table: the latest readouts; count: the countdown second on screen (0: none)
     if sys.platform == "darwin":
         import glfw
         glfw.window_hint_string(glfw.COCOA_FRAME_NAME, WINDOW_NAME)
@@ -172,12 +181,10 @@ def run_viewer(s, panel_port=None):
                         info["sequence"] = f"starts in {math.ceil(left)} s"
             viewer.sync()
             if info:
-                texts = [(None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "\n".join(info), "\n".join(info.values()))]
+                table = info
             if info or math.ceil(left) != count:  # T-5 ... T-1 in big type, then the take starts; in flight, the g
                 count = math.ceil(left)
-                title = f"T-{count}" if count else s.banner()
-                big = [(mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOP, title, "")] if title else []
-                viewer.set_texts(texts + big)
+                viewer.set_texts(overlay(table, f"T-{count}" if count else s.banner(), panel=sock is not None))
             if info:
                 next_readout = start + 0.2
                 if sock:

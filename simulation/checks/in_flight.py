@@ -115,36 +115,51 @@ def check_flight_parabola():
     print("10. a parabola in the bay (checks/setups/1a_turn.toml, pull-up and pull-out shortened to 7 s, no jitter)")
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     setup["flight"].update(pullup_s=7.0, pullout_s=7.0, jitter=False)
-    seen = dict(held=0.0, force=0.0, top=0.0, plane=None, after=None, limp=0.0, out=False, start=None, droop=0.0)
+    seen = dict(held=0.0, force=0.0, top=0.0, plane=None, after=None, limp=0.0, out=False, start=None, droop=0.0,
+                rest=0.0, kneel=0.0, middle=None, stand=None, faded=None, seen_at=None)
     held = lambda s: [s.bay_frame().T @ (s.d.xpos[s.m.eq_obj1id[e]] - s.d.xpos[s.cabin]) for e in s.hands]
+    head = lambda s: (s.bay_frame().T @ (s.d.geom_xpos[s.m.geom("crew_head").id] - s.d.xpos[s.cabin]))[2] + make_bay.HOLD[2]
+    alpha = lambda s: float(s.m.geom_rgba[s.m.geom("crew_head").id, 3])
+    f = setup["flight"]
 
     def watch(s, phase, T):
         if seen["start"] is None:
             seen["start"] = held(s)
-        if T < 0:  # held, as the plane pitches up
+        if T < 0:  # on the padding with the crew member, as the plane pitches up
             seen["held"] = max(seen["held"], max(np.linalg.norm(a - b) for a, b in zip(held(s), seen["start"])))
+            seen["rest"] = max(seen["rest"], s.gap)
+            seen["kneel"] = max(seen["kneel"], head(s))
             q = np.array([s.d.qpos[s.m.jnt_qposadr[s.m.actuator_trnid[a, 0]]] for a in range(s.nj)])
             seen["droop"] = max(seen["droop"], math.degrees(float(np.abs(q - s.row0).max())))
             seen["top"] = max(seen["top"], s.parabola.pitch(s.fly_t))
             if phase == "pull-up":
                 seen["force"] = max(seen["force"], s.hand_force())
+        if seen["middle"] is None and T >= f["lift_s"]:  # stood up, the chain in the middle of the bay
+            seen["middle"], seen["stand"] = np.linalg.norm(np.mean(held(s), axis=0)), head(s)
         if seen["plane"] is None and s.released is not None:
             seen["plane"] = math.degrees(s.parabola.pitch(s.fly_t) - s.parabola.pitch(s.fly_t - LOG_DT)) / LOG_DT
             seen["carried"] = np.cross((math.radians(seen["plane"]), 0, 0), s.d.subtree_com[1] - s.d.xpos[s.cabin])
-        if seen["after"] is None and s.released is not None and T >= s.flight["release_s"] + 2:
+            seen["seen_at"] = alpha(s)
+        if seen["faded"] is None and s.released is not None and T >= s.released + f["fade_s"]:
+            seen["faded"] = alpha(s)
+        if seen["after"] is None and s.released is not None and T >= f["release_s"] + 2:
             seen["after"] = np.linalg.norm(s.d.sensor("com_vel").data - seen["carried"])
         if phase == "pull-out":
             seen["out"] = True
             seen["limp"] = max(seen["limp"], float(np.abs(s.d.actuator_force[:s.nj]).max()))
     s = flown(setup, watch=watch)
-    check(seen["held"] < 0.005 and seen["force"] > 0.1,
-          f"held by the crew member's hands (m{' and m'.join(map(str, setup['flight']['hands']))}) through 1 g and 1.8 g as "
-          f"the plane pitches up to {math.degrees(seen['top']):.0f} deg: the held modules stay within "
-          f"{seen['held'] * 1000:.1f} mm of their place in the cabin, the hands pulling up to {seen['force']:.2f} N")
+    check(seen["rest"] < 0.01 and seen["held"] < 0.005 and seen["kneel"] < 1.2 and seen["force"] > 0.1,
+          f"on the padding with the crew member through 1 g and 1.8 g as the plane pitches up to "
+          f"{math.degrees(seen['top']):.0f} deg: at most {seen['rest'] * 1000:.1f} mm above it, the hands (on "
+          f"m{' and m'.join(map(str, f['hands']))}) keep it within {seen['held'] * 1000:.1f} mm of its place, pulling up to "
+          f"{seen['force']:.2f} N; the crew member kneels beside it (head at most {seen['kneel']:.2f} m up)")
+    check(seen["middle"] is not None and seen["middle"] < 0.005 and abs(seen["stand"] - 1.63) < 0.02,
+          f"at zero g the crew member stands up (head at {seen['stand']:.2f} m) and brings it to the middle of the bay in "
+          f"{f['lift_s']:g} s: the held modules' middle {seen['middle'] * 1000:.1f} mm from where it's let go")
     print(f"  info  ... and the servos keep the start shape to within {seen['droop']:.1f} deg at 1.8 g (the ends carry the engines)")
-    check(s.released is not None and abs(s.released - setup["flight"]["release_s"]) <= LOG_DT + 1e-9 and abs(s.release_spin - seen["plane"]) < 0.3
+    check(s.released is not None and abs(s.released - f["release_s"]) <= LOG_DT + 1e-9 and abs(s.release_spin - seen["plane"]) < 0.3
           and seen["after"] < 0.001,
-          f"let go as zero g is reached (T+{s.released:.2f} s): it leaves turning with the plane ({s.release_spin:+.2f} deg/s, "
+          f"let go in the middle at T+{s.released:.2f} s: it leaves turning with the plane ({s.release_spin:+.2f} deg/s, "
           f"the plane {seen['plane']:+.2f}) and moving with the cabin where it was held: 2 s later {seen['after'] * 1000:.2f} mm/s off that")
     check(seen["out"] and seen["limp"] == 0.0, f"limp in the pull-out: the joint servos' largest torque from its start to the "
           f"end is {seen['limp']:.3g} N m")
@@ -152,6 +167,11 @@ def check_flight_parabola():
     check(s.landing is not None and s.dip < mat, f"it lands: {s.flight_result()}; it sinks {s.dip * 1000:.0f} mm into the "
           f"{mat * 1000:.0f} mm padding")
     land22 = s.landing_T
+    check(abs(seen["seen_at"] - float(make_bay.CREW_RGBA.split()[3])) < 1e-6 and seen["faded"] == 0.0,  # rgba is float32
+          f"then the crew member fades out: see-through ({seen['seen_at']:g}) as they let go, gone {f['fade_s']:g} s later")
+    s.reset()
+    check(alpha(s) == seen["seen_at"] and head(s) < 1.2 and s.gap < 0.01,
+          f"Reset: back on the padding ({s.gap * 1000:.1f} mm above it) with the crew member kneeling beside it")
 
     short = copy.deepcopy(setup)
     short["flight"]["zero_g_s"] = 10.0

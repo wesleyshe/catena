@@ -10,6 +10,7 @@ import time
 import mujoco
 import numpy as np
 
+import make_bay
 from ends import Engine
 from flight import AXES, Flight
 from make_chain import CHAIN_ROLL, build
@@ -73,6 +74,11 @@ class Session(Flight):
         self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith(("_sphere", "_hull"))]  # the chain's
         self.engines = {e: Engine(model, data, e) for e in ("ee1", "ee12")}  # the bottom and top engines
         self.hands = [e for e in range(model.neq) if model.equality(e).name.startswith("hand_")]  # the crew member's
+        self.padding = [g for g in self.bay if model.geom(g).name in {x["name"] for x in make_bay.GEOMS if x["kind"] == "padding"}]
+        self.crew = [g for g in range(model.ngeom) if model.geom(g).name.startswith("crew") and model.geom(g).name != "crew_head"]
+        self.crew_head = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "crew_head")  # their figure (none: no looks)
+        self.crew_alpha = float(model.geom_rgba[self.crew_head, 3]) if self.crew else 0.0
+        self.stand, self.lift = 1.0, None  # how far up the crew member is (0 kneeling, 1 standing); the lift at zero g
         self.servo_gain = model.actuator_gainprm[:self.nj, 0].copy()   # the servos as built: limp() zeroes these and
         self.servo_bias = model.actuator_biasprm[:self.nj, 1:3].copy()  # gives them back
         self.limped = False
@@ -123,8 +129,11 @@ class Session(Flight):
         if self.setup:
             self.place()
         self.end_flight()
-        if self.flight and self.hands:  # back at the start, the crew member holds it again, as between parabolas
+        if self.flight and self.hands:  # back at the start: on the padding, the crew member kneeling with it, as
+            self.rest_on_padding()     # between parabolas
             self.hands_on(True)
+            self.crew_pose(0.0)
+            self.crew_seen(1.0)
         mujoco.mj_forward(self.m, self.d)
         self.gap = self.bay_gap()[0]
         self.keys, self.playing = None, False

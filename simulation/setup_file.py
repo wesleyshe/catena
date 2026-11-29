@@ -34,8 +34,11 @@ All the keys:
   level_g = 0.0                    # the parabola's g: 0, a Moon (0.16) or Mars (0.38) parabola, 1 (level flight)
   jitter = true                    # the leftover g in zero g (the spec's jitter_g), the same every take for one seed
   seed = 1
-  release_s = 0.0                  # the crew member lets go this long after zero g is reached
-  start_s = 0.5                    # ... and the sequence starts this long after
+  lift_s = 2.0                     # through the pull-up the chain lies on the padding, the crew member kneeling beside
+                                   # it; at zero g they stand up and bring it to the middle of the bay in this long
+  release_s = 2.5                  # they let go this long after zero g is reached (at or after lift_s)
+  start_s = 3.0                    # the sequence starts this long after zero g is reached (at or after release_s)
+  fade_s = 1.0                     # once they let go, the crew member fades out in this long, so the chain is the focus
   hands = [3, 9]                   # the two modules the crew member holds it by, in the middle of the bay
   roll_deg = 0.0                   # the chain rolled about its length: 0 = pitch axes vertical, 90 = across the cabin,
                                    # along the plane's pitch axis (so the plane's spin is about the folds' turn axis)
@@ -63,8 +66,8 @@ REMOVED = ("preset", "modules", "slip_ring", "gravity_m_s2", "ee1", f"ee{N_MODUL
 FLIGHT_DEFAULTS = dict(level_s=float(FLIGHT["level_s"]), pullup_s=float(FLIGHT["pullup_s"]), zero_g_s=float(FLIGHT["zero_g_s"]),
                        pullout_s=float(FLIGHT["pullout_s"]), ramp_up_s=float(FLIGHT["ramp_up_s"]),
                        ramp_down_s=float(FLIGHT["ramp_down_s"]), hyper_g=float(FLIGHT["hypergravity_g"]),
-                       pitch_deg=float(FLIGHT["pitch_deg"]), level_g=0.0, jitter=True, seed=1, release_s=0.0, start_s=0.5,
-                       hands=[3, 9], roll_deg=0.0)
+                       pitch_deg=float(FLIGHT["pitch_deg"]), level_g=0.0, jitter=True, seed=1, lift_s=2.0, release_s=2.5,
+                       start_s=3.0, fade_s=1.0, hands=[3, 9], roll_deg=0.0)
 ALWAYS = ("sequence", "move_s", "hold_s")  # save() writes these; the other keys only where they differ from DEFAULTS
 
 
@@ -117,7 +120,10 @@ def read_flight(name, val, n):
                           ("zero_g_s", out["zero_g_s"] > 0, "more than 0"), ("level_s", out["level_s"] >= 0, "0 or more"),
                           ("hyper_g", out["hyper_g"] >= 1, "1 or more"), ("pitch_deg", 0 <= out["pitch_deg"] < 90, "0 to 90"),
                           ("level_g", 0 <= out["level_g"] <= 1, "0 to 1"),
-                          ("release_s", 0 <= out["release_s"] < out["zero_g_s"], "from 0 (zero g reached) to before zero g ends"),
+                          ("lift_s", out["lift_s"] > 0, "more than 0"),
+                          ("release_s", out["lift_s"] <= out["release_s"] < out["zero_g_s"],
+                           f"from lift_s ({out['lift_s']:g} s: the chain in the middle) to before zero g ends"),
+                          ("fade_s", out["fade_s"] >= 0, "0 or more"),
                           ("start_s", out["start_s"] >= out["release_s"], f"at or after release_s ({out['release_s']:g} s)")):
         if not ok:
             raise ValueError(f"{name}: [flight] {key} = {out[key]:g}: it must be {rule}")
