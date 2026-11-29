@@ -55,28 +55,52 @@ def assets(asset):
 
 
 # The crew member's two poses, cabin frame (m, from the extra padding's top; y from the middle of the held modules;
-# "-" and "+" are their two sides): lying flat on the mat beside the chain through the pull-up, on their back across the
-# bay with the head towards the chain and the arms over it, holding the chain (the bay is too short across for a person
-# lying straight, so the legs turn along the bay: an L); and standing at CREW_X, holding it in the middle of the bay.
-LIE = {"foot-": (-0.95, -0.85, 0.06), "foot+": (-0.75, -0.85, 0.06), "knee-": (-0.95, -0.45, 0.06),
-       "knee+": (-0.75, -0.45, 0.06), "hip-": (-0.95, -0.05, 0.06), "hip+": (-0.75, -0.05, 0.06),
-       "pelvis": (-0.85, 0.0, 0.14), "neck": (-0.38, 0.0, 0.14), "head": (-0.20, 0.0, 0.11),
-       "shoulder-": (-0.40, -0.20, 0.12), "shoulder+": (-0.40, 0.20, 0.12)}
+# "-" and "+" are their two sides): lying on their back on the mat beside the chain through the pull-up, along the bay
+# with the head forward, knees up (so they fit between the end nets) and arms reaching to the chain (Wesley's sketch,
+# 2026-11-29); and standing at CREW_X, holding it in the middle of the bay. Each arm is an upper arm and a forearm,
+# bent at the elbow towards ELBOW (up and towards the head lying, down and back standing).
+LIE = {"foot-": (-0.56, -0.88, 0.06), "foot+": (-0.34, -0.88, 0.06), "knee-": (-0.56, -0.58, 0.42),
+       "knee+": (-0.34, -0.58, 0.42), "hip-": (-0.56, -0.30, 0.10), "hip+": (-0.34, -0.30, 0.10),
+       "pelvis": (-0.45, -0.27, 0.12), "waist": (-0.45, -0.04, 0.14), "neck": (-0.45, 0.20, 0.14),
+       "head": (-0.45, 0.36, 0.11), "shoulder-": (-0.25, 0.18, 0.12), "shoulder+": (-0.65, 0.18, 0.12)}
 STAND = {"foot-": (CREW_X, -0.11, 0.06), "foot+": (CREW_X, 0.11, 0.06), "knee-": (CREW_X, -0.11, 0.46),
          "knee+": (CREW_X, 0.11, 0.46), "hip-": (CREW_X, -0.11, 0.86), "hip+": (CREW_X, 0.11, 0.86),
-         "pelvis": (CREW_X, 0.0, 0.95), "neck": (CREW_X, 0.0, 1.40), "head": (CREW_X, 0.0, 1.63),
-         "shoulder-": (CREW_X, -0.20, 1.42), "shoulder+": (CREW_X, 0.20, 1.42)}
+         "pelvis": (CREW_X, 0.0, 0.95), "waist": (CREW_X, 0.0, 1.17), "neck": (CREW_X, 0.0, 1.40),
+         "head": (CREW_X, 0.0, 1.63), "shoulder-": (CREW_X, -0.20, 1.42), "shoulder+": (CREW_X, 0.20, 1.42)}
+ELBOW = dict(lie=(0.0, 0.5, 1.0), stand=(-0.3, 0.0, -1.0))
+UPPER_ARM, FOREARM = 0.32, 0.36  # m: shoulder to elbow, elbow to the hand's grip
+
+
+def elbow(shoulder, hand, towards):
+    """Where the elbow is: the arm's two segments reach from the shoulder to the hand, bent towards `towards` (or
+    straight, stretched, when the hand is further than the arm is long)."""
+    d = [h - s for s, h in zip(shoulder, hand)]
+    D = math.sqrt(sum(x * x for x in d))
+    u = [x / D for x in d]
+    if D >= UPPER_ARM + FOREARM:
+        return [s + x * D * UPPER_ARM / (UPPER_ARM + FOREARM) for s, x in zip(shoulder, u)]
+    a = (UPPER_ARM ** 2 - FOREARM ** 2 + D * D) / (2 * D)
+    b = math.sqrt(max(0.0, UPPER_ARM ** 2 - a * a))
+    p = [t - sum(x * y for x, y in zip(towards, u)) * x for t, x in zip(towards, u)]  # `towards`, square to the arm
+    n = math.sqrt(sum(x * x for x in p)) or 1.0
+    return [s + a * x + b * y / n for s, x, y in zip(shoulder, u, p)]
 
 
 def crew_segments(stand, hands):
-    """The crew member's capsules [(from, to, radius)] (shins, thighs, torso, one arm per hand) and head (centre, radius),
-    in the cabin frame from the extra padding's top. stand: 0 lying on the mat, 1 standing, in between on the way up.
-    hands: (x, y, z) of each held module's centre."""
+    """The crew member's capsules [(from, to, radius)] (shins, thighs, waist, chest, then upper arm and forearm for each
+    hand) and head (centre, radius), in the cabin frame from the extra padding's top. stand: 0 lying on the mat, 1
+    standing, in between on the way up. hands: (x, y, z) of each held module's centre."""
     mid = sum(h[1] for h in hands) / len(hands)
     point = lambda k: tuple(a + stand * (b - a) + (mid if i == 1 else 0) for i, (a, b) in enumerate(zip(LIE[k], STAND[k])))
+    towards = [a + stand * (b - a) for a, b in zip(ELBOW["lie"], ELBOW["stand"])]
     legs = [(point(a + side), point(b + side), 0.06) for a, b in (("foot", "knee"), ("knee", "hip")) for side in "-+"]
-    arms = [(point("shoulder+" if y > mid else "shoulder-"), (x - 0.05, y, z), 0.04) for x, y, z in hands]
-    return legs + [(point("pelvis"), point("neck"), 0.14)] + arms, (point("head"), 0.11)
+    body = [(point("pelvis"), point("waist"), 0.12), (point("waist"), point("neck"), 0.14)]
+    arms = []
+    for x, y, z in hands:
+        shoulder, grip = point("shoulder+" if y > mid else "shoulder-"), (x - 0.05, y, z)
+        e = elbow(shoulder, grip, towards)
+        arms += [(shoulder, e, 0.045), (e, grip, 0.04)]
+    return legs + body + arms, (point("head"), 0.11)
 
 
 def capsule(a, b):
