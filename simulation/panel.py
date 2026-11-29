@@ -226,7 +226,7 @@ class Panel:
         return s
 
     def flight_fields(self):
-        """The Flight box's fields, as a setup's [flight] entries."""
+        """The Flight section's fields, as a setup's [flight] entries."""
         f = {k: float(v.get()) for k, v in self.flight_vars.items()}
         return dict(f, jitter=self.jitter.get(), seed=int(self.seed.get()), hands=sorted(int(v.get()) for v in self.hands))
 

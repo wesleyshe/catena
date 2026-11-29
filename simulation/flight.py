@@ -82,11 +82,11 @@ class Flight:
     self is the Session. They use its model and data (m, d), what it found in the model (cabin, cabin_q, cabin_v, bay,
     hands, shells), the setup's [flight] (flight) and its chain (spin, inertia, play, keys, gap)."""
 
-    def box_com(self):
+    def bay_com(self):
         """The chain's centre of mass in the cabin's frame (from where it's held)."""
-        return self.box_frame().T @ (self.d.subtree_com[1] - self.d.xpos[self.cabin])
+        return self.bay_frame().T @ (self.d.subtree_com[1] - self.d.xpos[self.cabin])
 
-    def box_frame(self):
+    def bay_frame(self):
         """The cabin's orientation (world from cabin)."""
         return self.d.xmat[self.cabin].reshape(3, 3)
 
@@ -206,7 +206,7 @@ class Flight:
             if self.touch is None and self.gap < TOUCH:
                 self.touch = (T, self.bay_gap()[1])
         if phase == "pull-out":  # in the cabin's frame: the speed towards the floor, then the first touch of the bay
-            R, c = self.box_frame(), self.d.xpos[self.cabin]
+            R, c = self.bay_frame(), self.d.xpos[self.cabin]
             if self.landing is None:
                 v = self.d.sensor("com_vel").data - np.cross((self.d.qvel[self.cabin_v], 0, 0), self.d.subtree_com[1] - c)
                 self.fell = max(self.fell, -float((R.T @ v)[2]))

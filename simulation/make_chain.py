@@ -1,9 +1,9 @@
 """Generate chain.xml: a MuJoCo model of the self-folding chain (V8.2 modules, hardware/spec.toml).
 
-Usage:  .venv/bin/python make_chain.py [--air] [--box] [-o chain.xml]
+Usage:  .venv/bin/python make_chain.py [--air] [--bay] [-o chain.xml]
 
 Without a flight, the chain floats in zero gravity with nothing around it (verify.py's physics checks and headless runs
-of a sequence use this). With a flight (a setup's [flight]), it's in the flight box on the plane.
+of a sequence use this). With a flight (a setup's [flight]), it's in the bay on the plane, held by the crew member.
 
 Kinematics (measured from 'V8.2 module and engines.3dm', see ../hardware/AGENTS.md). Per module i:
   m{i}      base: shell + bracket + data board + servos. Module 1 has the free joint.
@@ -81,7 +81,7 @@ def build(air=False, flight=None, thrust_N=None):
     start_y = -(n - 1) * p["pitch"] / 2      # m1 along world y: the 12 modules centred on y = 0
     if flight:  # in the bay: the two held modules either side of where it's held
         height, start_y = make_bay.HOLD[2], -(sum(flight.get("hands", (3, 9))) / 2 - 1) * p["pitch"]
-    roll = math.radians(CHAIN_ROLL + (flight.get("roll_deg", 0.0) if flight else 0.0))  # in the box it can roll
+    roll = math.radians(CHAIN_ROLL + (flight.get("roll_deg", 0.0) if flight else 0.0))  # in the bay it can roll
     weighed = p.get("module_masses") or []
     if weighed and len(weighed) != n - 1:
         print(f"note: spec.toml lists {len(weighed)} module weights for {n - 1} modules (m1-m11); using base_g instead")

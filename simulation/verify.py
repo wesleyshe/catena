@@ -2,19 +2,19 @@
 
   .venv/bin/python verify.py
 
-1. meshes/ were exported from the current CAD (../hardware/cad), and the model compiles floating and in the flight box
+1. meshes/ were exported from the current CAD (../hardware/cad), and the model compiles floating and in the bay
 2. each joint turns about the intended axis: anchors/axes, a 30 deg test turn, and the arm mesh
    (pivots centred on the pitch axis, hub centred on the yaw axis, hub top at +48.3 mm)
 3. zero gravity + smooth random joint motion: COM stays still, total angular momentum stays ~0
 4. no contacts with the chain straight, and none during ../sequences/fold_sequence.csv
 5. spin: the Spin command (one axis at a time), the spin-up when folded (skater effect), Stop spin, the tip-turn readout
-6. flight options: the IMU output, weighed modules, air drag and the flight box
+6. flight options: the IMU output, weighed modules, air drag and the bay
 7. offscreen renders: one module, the straight 12-module chain, the L and zig-zag folds
 8. the plasma engines: both fitted, masses from the spec, m1_yaw twists the bottom engine, zero-g momentum, a = F/m,
    the two engines' pushes cancel
 9. the countdown before a take: the spin and play wait for it, Stop calls it off, Play again starts it afresh
-10. a parabola in the flight box: the strings hold it through 1.8 g, let go cleanly at zero g, the turn survives the
-   leftover g, the pull-out lands it on the net
+10. a parabola in the bay: the crew member's hands hold it through 1.8 g, let go cleanly at zero g, the turn survives
+   the leftover g, it goes limp in the pull-out and lands on the padding
 11. setup files: mistakes and keys removed in the flight revamp are refused, Save as then Load gives the same setup,
     every setup and sequence is in order; the control window imports only the stdlib
 

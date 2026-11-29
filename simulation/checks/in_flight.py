@@ -1,4 +1,4 @@
-"""Sections 6 and 10: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
+"""Sections 6 and 10: the flight options (IMU, weighed modules, air drag, the bay) and a parabola in the bay."""
 import contextlib
 import copy
 import io
@@ -19,7 +19,7 @@ from checks.common import CHECK_SETUPS, check, load, HERE
 
 
 def check_flight():
-    print("6. flight options: IMU output, weighed modules, air drag, the flight box")
+    print("6. flight options: IMU output, weighed modules, air drag, the bay")
     m, d = load()
     s = Session(m, d)
     s.spin(10, "x")
@@ -116,7 +116,7 @@ def check_flight_parabola():
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     setup["flight"].update(pullup_s=7.0, pullout_s=7.0, jitter=False)
     seen = dict(held=0.0, force=0.0, top=0.0, plane=None, after=None, limp=0.0, out=False, start=None, droop=0.0)
-    held = lambda s: [s.box_frame().T @ (s.d.xpos[s.m.eq_obj1id[e]] - s.d.xpos[s.cabin]) for e in s.hands]
+    held = lambda s: [s.bay_frame().T @ (s.d.xpos[s.m.eq_obj1id[e]] - s.d.xpos[s.cabin]) for e in s.hands]
 
     def watch(s, phase, T):
         if seen["start"] is None:

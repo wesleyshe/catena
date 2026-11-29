@@ -1,5 +1,5 @@
 """The run: Session holds one model's state as it's driven (the start pose, playing a sequence, spin and turn, the
-flight box, the commands from the control window, the readouts) and Logger writes its log. play.py (headless or the
+bay, the commands from the control window, the readouts) and Logger writes its log. play.py (headless or the
 viewer) and verify.py drive a Session; the control window drives it through the viewer.
 """
 import csv
@@ -63,12 +63,12 @@ class Session(Flight):
         self.running = True  # False freezes the physics (time, motion, sequence clock, log)
         self.nj = joint_servos(model)  # sequences drive these; other actuators (end effectors) come after them
         self.mid = model.body(f"m{max(1, modules(model) // 2)}").id  # middle module (m6 of 12): its heading = "turned"
-        cabin = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cabin")  # the flight box turns with the plane
+        cabin = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "cabin")  # the bay turns with the plane
         self.cabin = cabin  # its body; play drives its hinge, cabin_pitch, with the plane's pitch
         if cabin >= 0:
             self.cabin_q, self.cabin_v = model.jnt_qposadr[model.joint("cabin_pitch").id], model.jnt_dofadr[model.joint("cabin_pitch").id]
-        self.static = {0, cabin} - {-1}  # bodies that are fixed things: the world, and the cabin with the box on it
-        self.fixed = [g for g in range(model.ngeom) if model.geom_bodyid[g] in self.static]  # floor, plates, rod, box
+        self.static = {0, cabin} - {-1}  # bodies that are fixed things: the world, and the cabin with the bay on it
+        self.fixed = [g for g in range(model.ngeom) if model.geom_bodyid[g] in self.static]  # the bay's padding, nets, posts and wall
         self.bay = [g for g in self.fixed if model.geom(g).name.startswith("bay_") and model.geom_contype[g]]  # it collides
         self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith(("_sphere", "_hull"))]  # the chain's
         self.engines = {e: Engine(model, data, e) for e in ("ee1", "ee12")}  # the bottom and top engines
@@ -83,7 +83,7 @@ class Session(Flight):
         self.use_setup(setup) if setup else self.reset()
 
     def log_names(self):
-        """The log's columns after the standard ones: each engine's thrust, then the flight's if the box is there."""
+        """The log's columns after the standard ones: each engine's thrust, then the flight's if the bay is there."""
         return [f"{e}_thrust_N" for e in self.engines] + (["g_x", "g_y", "g_z", "bay_gap_mm", "hold_N"] if self.bay else [])
 
     def log_columns(self):
@@ -129,9 +129,9 @@ class Session(Flight):
         self.gap = self.bay_gap()[0]
         self.keys, self.playing = None, False
         self.com0, self.q0 = self.d.subtree_com[1].copy(), self.d.sensor("imu_quat").data.copy()
-        self.com0_box = self.box_com() if self.cabin >= 0 else self.com0  # the start, in the box's frame
+        self.com0_bay = self.bay_com() if self.cabin >= 0 else self.com0  # the start, in the bay's frame
         self.turned, self.heading_was, self.done = 0.0, self.heading(), False
-        self.turned_space, self.space_was = 0.0, self.heading(in_box=False)
+        self.turned_space, self.space_was = 0.0, self.heading(in_bay=False)
         if self.log:
             self.log(self.d, self.log_columns())
 
@@ -170,15 +170,15 @@ class Session(Flight):
         r = math.radians(CHAIN_ROLL + roll_deg)
         return np.array((math.sin(r), 0.0, math.cos(r)))
 
-    def heading(self, in_box=True):
+    def heading(self, in_bay=True):
         """Compass direction (rad) the middle module points along the chain, seen from above; None if near vertical.
-        In the flight box it's about the chain's starting pitch axis instead (the vertical unless it's rolled), in the
-        box's frame (what the cabin's video sees) or, with in_box=False, in space (what the IMU sees)."""
+        In the bay it's about the chain's starting pitch axis instead (the vertical unless it's rolled), in the
+        bay's frame (what the cabin's video sees) or, with in_bay=False, in space (what the IMU sees)."""
         z = self.d.xmat[self.mid].reshape(3, 3)[:, 2]
         if self.cabin < 0:
             return math.atan2(z[1], z[0]) if np.hypot(z[0], z[1]) > 0.2 else None
-        if in_box:
-            z = self.box_frame().T @ z
+        if in_bay:
+            z = self.bay_frame().T @ z
         e1 = np.cross((0.0, 1.0, 0.0), self.turn_axis)
         e1 /= np.linalg.norm(e1)
         p1, p2 = z @ e1, z @ np.cross(self.turn_axis, e1)
@@ -190,7 +190,7 @@ class Session(Flight):
             self.turned += math.degrees((h - self.heading_was + math.pi) % (2 * math.pi) - math.pi)
         self.heading_was = h
         if self.cabin >= 0:
-            h = self.heading(in_box=False)
+            h = self.heading(in_bay=False)
             if h is not None and self.space_was is not None:
                 self.turned_space += math.degrees((h - self.space_was + math.pi) % (2 * math.pi) - math.pi)
             self.space_was = h
@@ -207,7 +207,7 @@ class Session(Flight):
         """Simulate LOG_DT seconds. Sequence targets update once per LOG_DT, like commands on a servo bus."""
         flight = self.flying() if self.fly_t is not None else None
         if self.cabin >= 0 and flight is None:
-            self.d.qvel[self.cabin_v] = 0  # not flying: the box stays put
+            self.d.qvel[self.cabin_v] = 0  # not flying: the bay stays put
         if self.keys is not None and self.playing:
             self.d.ctrl[:self.nj] = target(self.keys, self.seq_t, self.move, self.hold)
             row = min(int(self.seq_t // (self.move + self.hold)), len(self.keys) - 1)  # whose hold has begun
@@ -272,7 +272,7 @@ class Session(Flight):
     def summary(self):
         """One line on how the run went, printed when a headless run ends."""
         drift = np.linalg.norm(self.d.subtree_com[1] - self.com0) * 1000
-        line = (f"turned {self.turned:+.1f} deg" + (f" in the box, {self.turned_space:+.1f} deg in space" if self.cabin >= 0 else "")
+        line = (f"turned {self.turned:+.1f} deg" + (f" in the bay, {self.turned_space:+.1f} deg in space" if self.cabin >= 0 else "")
                 + f", IMU turn {self.imu_turn():.1f} deg, spin {self.spin_rate():+.1f} deg/s, COM moved {drift:.3f} mm")
         if getattr(self, "parabola", None) and self.flown:
             line += f"; {self.flight_result()}"
@@ -297,6 +297,6 @@ class Session(Flight):
                 "COM drift": f"{np.linalg.norm(d.subtree_com[1] - self.com0) * 1000:.3f} mm",
                 "|L|": f"{L:.1e} kg m^2/s", "max torque": f"{np.abs(d.actuator_force[:self.nj]).max():.2f} N m",
                 "contacts": str(d.ncon), "log": os.path.relpath(self.log.path, HERE) if self.log else "off",
-                **({"turned, space": f"{self.turned_space:+.1f} deg (turned is in the box)"} if self.cabin >= 0 else {}),
+                **({"turned, space": f"{self.turned_space:+.1f} deg (turned is in the bay)"} if self.cabin >= 0 else {}),
                 "engines": ", ".join(f"{k} {e.thrust() * 1000:.1f} mN" for k, e in self.engines.items()),
                 **self.flight_readouts()}

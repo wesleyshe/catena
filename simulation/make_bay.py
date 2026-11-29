@@ -93,7 +93,7 @@ def cabin(rolling, looks=True, hands=()):
                           pos=v(*(-h for h in HOLD)), contype="0", conaffinity="0", mass="0", group="1")
     if looks and hands:
         crew(body, hands)
-    eye = (-0.9, -1.6, 0.4)  # a camera on the cabin, in the aisle aft of the bay, looking at where the chain is held
+    eye = (-2.4, -1.2, 0.5)  # a camera on the cabin, standing in the aisle aft of the bay, looking at where the chain is held
     back = [c / math.sqrt(sum(e * e for e in eye)) for c in eye]
     right = [-back[1], back[0], 0]
     right = [c / math.hypot(*right) for c in right]

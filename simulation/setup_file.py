@@ -7,7 +7,7 @@ refused, saying so. Every key is optional and defaults to DEFAULTS, and save() w
 only sequence, move_s, hold_s and what differs from DEFAULTS, so a setup file shows what's special about its run.
 All the keys:
 
-  # Turns with no push, in the flight box.
+  # Turns with no push, let go in the bay at zero g.
   sequence = "reorient_loop.csv"   # in ../sequences/, or a path relative to it, or a full path
   move_s = 3.0                     # seconds to move between rows, and to hold each row
   hold_s = 1.0

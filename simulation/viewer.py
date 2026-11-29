@@ -128,8 +128,8 @@ def run_viewer(s, panel_port=None):
         cabin = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "cabin")
 
         def camera(on_cabin):
-            """The flight box: watch from the cabin (turning with the plane: the box looks still), or from outside, fixed
-            in space, where the box pitches with the plane. Esc in the viewer also frees the camera."""
+            """The bay: watch from the cabin (turning with the plane: the bay looks still), or from outside, fixed
+            in space, where the bay pitches with the plane. Esc in the viewer also frees the camera."""
             mujoco.mjv_defaultFreeCamera(model, viewer.cam)
             if cabin >= 0 and on_cabin:
                 viewer.cam.type, viewer.cam.fixedcamid = mujoco.mjtCamera.mjCAMERA_FIXED, cabin
