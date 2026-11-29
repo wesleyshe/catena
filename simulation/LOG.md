@@ -30,7 +30,9 @@ Newest first. The format is in the root `AGENTS.md`.
   top engine when it opened (it now restores each part's own colour); a Moon or Mars setup's summary lost its timings;
   the "longer than zero g" warning ignored that the sequence starts at T+`start_s`; a chain already lying on the
   padding when the pull-out began was reported as "landed at 0.0 m/s" (landing now means first touching the padding
-  in the pull-out). Stale docstrings fixed; the unused floor texture removed.
+  in the pull-out). Stale docstrings fixed; the unused floor texture removed. From the final review: held near one
+  end (25 of the 55 hand pairs), the chain started inside the forward net; it now keeps 20 mm from the end nets
+  (`make_bay.CLEAR`). A sequence starting after zero g and a negative seed are refused.
 - **Key numbers moved** (new chain, not looser tolerances): the L fold 32.1 → 31.7 deg/s; the tip swing −2.0 → −3.8°
   (the heavier top engine); the reorient loop in perfect zero g −31.2 → −39.1° and let go spinning 0.5 deg/s
   −23.1 → −29.7° (heavier ends turn the middle more); the weighed check is 11 modules plus the engines.

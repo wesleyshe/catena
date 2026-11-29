@@ -123,7 +123,9 @@ def read_flight(name, val, n):
                           ("release_s", out["lift_s"] <= out["release_s"] < out["zero_g_s"],
                            f"from lift_s ({out['lift_s']:g} s: the chain in the middle) to before zero g ends"),
                           ("fade_s", out["fade_s"] >= 0, "0 or more"),
-                          ("start_s", out["start_s"] >= out["release_s"], f"at or after release_s ({out['release_s']:g} s)")):
+                          ("start_s", out["release_s"] <= out["start_s"] < out["zero_g_s"],
+                           f"from release_s ({out['release_s']:g} s) to before zero g ends"),
+                          ("seed", out["seed"] >= 0, "0 or more")):
         if not ok:
             raise ValueError(f"{name}: [flight] {key} = {out[key]:g}: it must be {rule}")
     return out

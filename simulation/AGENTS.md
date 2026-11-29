@@ -51,7 +51,7 @@ Default paths are relative to this folder, so the scripts also work when run fro
 | **The model** (stdlib only) | |
 | `make_chain.py` | `build(air, flight, thrust_N)` writes the model's XML: the chain, the engines (`make_ends`), and with a flight the bay (`make_bay`) and the hands' welds. `PRESETS["original14"]` and the chain's numbers are at the top: what people edit. Its command line writes `chain.xml`. |
 | `make_ends.py` | The two plasma engines: `bottom(m1, ...)` (body `ee1` on hinge `m1_yaw`), `top(m12)`, their hulls and nozzle sites, `actuators()` (thrust `ee1_n0`, `ee12_n0`). |
-| `make_bay.py` | The bay: `cabin()` (the cabin body, its collision parts from `meshes/bay.json`, its look, the crew member, a camera), the padding's and nets' contacts, `HOLD`, the crew member's poses (`LIE`, `STAND`, `crew_segments`, `elbow`, `capsule`) and `CHAIN_REST_Y`. |
+| `make_bay.py` | The bay: `cabin()` (the cabin body, its collision parts from `meshes/bay.json`, its look, the crew member, a camera), the padding's and nets' contacts, `HOLD`, the crew member's poses (`LIE`, `STAND`, `crew_segments`, `elbow`, `capsule`), `CHAIN_REST_Y`, `MAT_Y` and `CLEAR`. |
 | `spec.py` | Reads `../hardware/spec.toml` once (`SPEC`, `HW`, `SERVO`, `MASS`, `FLIGHT`); the folders (`SEQ_DIR`, `SETUP_DIR`); `v()`. |
 | `setup_file.py` | Setup files: `load` (refuses unknown and removed keys), `read_flight` (refuses timelines that can't fly), `save` (`ALWAYS`, then only what differs from `DEFAULTS`), `about`, `summary`, `users`, `build_args`. |
 | **The run** (MuJoCo) | |

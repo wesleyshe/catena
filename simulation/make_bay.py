@@ -61,6 +61,9 @@ def assets(asset):
 # bay is 2 m long, so the chain lies CHAIN_REST_Y forward of its middle for them to fit. Standing at CREW_X, holding it
 # in the middle of the bay. Each arm is an upper arm and a forearm, bent at the elbow towards ELBOW.
 CHAIN_REST_Y = 0.40  # m: the held modules' middle, forward of the bay's middle, while the chain lies on the mat
+MAT_Y = (min(g["pos"][1] - g["size"][1] for g in GEOMS if g["name"].startswith("bay_mat")),  # m: the extra padding
+         max(g["pos"][1] + g["size"][1] for g in GEOMS if g["name"].startswith("bay_mat")))  # along the bay (end nets)
+CLEAR = 0.02         # m: what's lying on the mat (the chain, the crew member) stays this far from the end nets
 LIE = {"foot-": (-0.72, -1.20, 0.06), "knee-": (-0.66, -0.84, 0.06), "hip-": (-0.58, -0.46, 0.06),
        "foot+": (-0.55, -0.90, 0.06), "knee+": (-0.20, -0.74, 0.06), "hip+": (-0.44, -0.46, 0.06),
        "pelvis": (-0.50, -0.44, 0.12), "waist": (-0.56, -0.20, 0.14), "neck": (-0.50, 0.05, 0.14),
@@ -93,7 +96,10 @@ def crew_segments(stand, hands):
     hand) and head (centre, radius), in the cabin frame from the extra padding's top. stand: 0 lying on the mat, 1
     standing, in between on the way up. hands: (x, y, z) of each held module's centre."""
     mid = sum(h[1] for h in hands) / len(hands)
-    point = lambda k: tuple(a + stand * (b - a) + (mid if i == 1 else 0) for i, (a, b) in enumerate(zip(LIE[k], STAND[k])))
+    feet, head = min(p[1] for p in LIE.values()) - 0.06, LIE["head"][1] + 0.11  # the lying figure's reach along the bay
+    lie = min(max(mid, MAT_Y[0] + CLEAR - feet), MAT_Y[1] - CLEAR - head)  # lying, they stay on the mat (arms reach)
+    point = lambda k: tuple(a + stand * (b - a) + ((1 - stand) * lie + stand * mid if i == 1 else 0)
+                            for i, (a, b) in enumerate(zip(LIE[k], STAND[k])))
     towards = [a + stand * (b - a) for a, b in zip(ELBOW["lie"], ELBOW["stand"])]
     legs = [(point(a + side), point(b + side), 0.06) for a, b in (("foot", "knee"), ("knee", "hip")) for side in "-+"]
     body = [(point("pelvis"), point("waist"), 0.12), (point("waist"), point("neck"), 0.14)]

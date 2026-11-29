@@ -205,6 +205,17 @@ def check_flight_parabola():
     s.reset()
     check(alpha(s) == seen["seen_at"] and lying(s) and s.gap < 0.01,
           f"Reset: back on the padding ({s.gap * 1000:.1f} mm above it) with the crew member lying beside it")
+    bad = []
+    for pair in ([1, 2], [3, 4], [5, 6], [10, 11], [1, 11], [3, 9]):  # where it's held moves where it lies
+        held = copy.deepcopy(setup)
+        held["flight"]["hands"] = pair
+        sh = Session(*load(**setup_file.build_args(held)), None, held)
+        others = [g for g in sh.bay if g not in sh.padding]
+        clear, part = sh.bay_gap(others)
+        if clear < 0.01 or not lying(sh):
+            bad.append(f"hands {pair}: {clear * 1000:.0f} mm from {part}" + ("" if lying(sh) else ", crew member off the mat"))
+    check(not bad, "held by any two modules, the chain lies on the padding clear of the nets, posts and wall, the crew "
+          "member beside it on the mat" + (f" (not: {'; '.join(bad)})" if bad else ""))
     ends = lambda g: [s.d.geom_xpos[g] + k * s.m.geom_size[g, 1] * s.d.geom_xmat[g].reshape(3, 3)[:, 2] for k in (-1, 1)]
     arms = [(ends(u), ends(f)) for u, f in zip(s.crew[6::2], s.crew[7::2])]  # each arm: upper arm, forearm
     body = [ends(s.crew[4]), ends(s.crew[5])]  # the waist, then the chest

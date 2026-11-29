@@ -111,10 +111,17 @@ class Flight:
 
     def rest_on_padding(self):
         """Lay the chain on the extra padding (the cabin level, as at a reset): moved along the bay so its held modules'
-        middle is make_bay.CHAIN_REST_Y forward of the bay's middle, and lowered until it's REST above the padding."""
+        middle is make_bay.CHAIN_REST_Y forward of the bay's middle, unless that would bring an end of the chain within
+        make_bay.CLEAR of an end net (held near one end, it lies further aft), and lowered until it's REST above the
+        padding."""
         root = self.m.jnt_qposadr[self.m.joint("root").id]
         mujoco.mj_forward(self.m, self.d)
-        self.d.qpos[root + 1] += make_bay.CHAIN_REST_Y - np.mean([self.d.xpos[self.m.eq_obj1id[e]][1] for e in self.hands])
+        shift = make_bay.CHAIN_REST_Y - np.mean([self.d.xpos[self.m.eq_obj1id[e]][1] for e in self.hands])
+        reach = [abs(self.d.geom_xmat[g].reshape(3, 3)) @ self.m.geom_aabb[g][3:] for g in self.shells]  # half-extents
+        aft = min(self.d.geom_xpos[g][1] - r[1] for g, r in zip(self.shells, reach))
+        fwd = max(self.d.geom_xpos[g][1] + r[1] for g, r in zip(self.shells, reach))
+        y0, y1 = make_bay.MAT_Y
+        self.d.qpos[root + 1] += min(max(shift, y0 + make_bay.CLEAR - aft), y1 - make_bay.CLEAR - fwd)
         mujoco.mj_forward(self.m, self.d)
         fromto = np.zeros(6)
         gap = min(mujoco.mj_geomDistance(self.m, self.d, c, p, 3.0, fromto) for c in self.shells for p in self.padding)

@@ -140,13 +140,14 @@ def check_setup_files():
         cant = (("[flight]\npullup_s = 5.0\n", "pullup_s"), ("[flight]\nzero_g_s = 0.0\n", "zero_g_s"),
                 ("[flight]\nrelease_s = -1.0\n", "release_s"), ("[flight]\nrelease_s = 2.0\nstart_s = 1.0\n", "start_s"),
                 ("[flight]\nlift_s = 3.0\nrelease_s = 2.0\n", "release_s"), ("[flight]\nlift_s = 0.0\n", "lift_s"),
-                ("[flight]\nfade_s = -1.0\n", "fade_s"),
+                ("[flight]\nfade_s = -1.0\n", "fade_s"), ("[flight]\nstart_s = 30.0\n", "start_s"),
+                ("[flight]\nseed = -1\n", "seed"),
                 ("[flight]\nhands = [3, 3]\n", "hands"), ("[flight]\nhands = [0, 9]\n", "hands"),
                 ("start_pose = [" + ", ".join(["0.0"] * 23) + "]\n", "start_pose"), ("[flight]\nlevel_g = 1.5\n", "level_g"))
         flew = [k for text, k in cant if not refused(text, k)]
         check(not flew, "setup files with a timeline that can't fly are refused, naming the key: a pull-up shorter than its "
               "ramps, no zero g, a release before zero g or before the chain is in the middle, no time to stand up, a negative fade, "
-              "the sequence before the release, one hand twice or off the chain, "
+              "the sequence before the release or after zero g, a negative seed, one hand twice or off the chain, "
               "a start pose that isn't 24 angles, more than 1 g" + (f" (not refused: {', '.join(flew)})" if flew else ""))
         gone = ('preset = "feetech85"\n', 'modules = 6\n', 'slip_ring = true\n', 'gravity_m_s2 = 9.81\n',
                 '[ee1]\ntype = "anchor"\n', '[ee12]\ntype = "thruster"\n', '[rod]\ndiameter_mm = 35.0\n',
