@@ -3,15 +3,16 @@
 # (see "When a change crosses areas" in the root AGENTS.md). Units are in the key names.
 
 [chain]
-modules = 12                  # m1 ... m12; the build also has ee1, a module with no servos past m1 (hardware/AGENTS.md)
-pitch_mm = 70                 # module centre to centre (Wesley): the C-handle's hub top is 38.3 mm up, and the next
-                              # module's yaw spline sits 2.85 mm into it
-shell_diameter_mm = 70        # outer, 2.5 mm wall; neighbouring shells meet only on the chain axis, at the slot and the
-                              # bottom opening
+modules = 12                  # m1 ... m11 are V8.2 modules; m12 is the top plasma engine (its own yaw servo), and ee1
+                              # the bottom engine on m1's yaw servo: 13 bodies, 23 joints (hardware/AGENTS.md)
+pitch_mm = 80                 # module centre to centre (V8.2 CAD, 2026-11-29): the C-handle's hub top is 48.3 mm up,
+                              # and the next module's yaw spline sits 2.85 mm into it
+shell_diameter_mm = 80        # outer, 3 mm wall (V8.2 CAD); neighbouring shells meet only on the chain axis, at the
+                              # slot and the bottom opening
 
 [joints]
-pitch_range_deg = 119         # ±; the C-handle's stem hits the end of the shell slot at 119.6°, and shells two modules
-                              # apart would touch at 120.0°
+pitch_range_deg = 119         # ±; V8.2 CAD (2026-11-29): shells two modules apart touch at 120.0° (diameter = pitch),
+                              # the C-handle's stem would meet the end of the shell slot at 120.9°; 1° kept clear
 yaw_range_deg = 150           # ±; kept from the AX-12A chain (Wesley, 2026-11-21); no slip ring, so cable twist limits it
 
 [servo]
@@ -22,11 +23,17 @@ no_load_speed_rad_s = 10.5    # 0.1 s/60°; against Feetech's datasheet at the v
 [mass]                        # placeholders until a module is weighed (2026-11-21): Wesley expects ~100 g a module; the
                               # CAD's printed parts are ~46 g in PLA (shell 38 g, body plates 3 g, C-handle 5 g)
 base_g = 90                   # a middle module without its arm: shell, body, both servos, wiring
-end_g = 90                    # modules 1 and 12 (m1 is a full module in this build; m12 has no pitch servo)
+end_g = 90                    # module 12 until the top engine replaces it in the sim (then engine_top_g)
+engine_bottom_g = 150         # the bottom plasma engine, no servo (placeholder until weighed)
+engine_top_g = 160            # the top plasma engine with its yaw servo (placeholder until weighed)
 arm_g = 6                     # the C-handle and its screws
 # Once the modules are weighed, list each whole module here (base + arm, everything inside it, battery included),
 # m1 first; module 12 has no arm. With all 12 filled in, these replace base_g / end_g, and arm_g splits each one.
 # module_g = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[engine]                      # the plasma engines at both ends of the chain
+thrust_N = 0.005              # each engine's push along the chain's axis at full throttle (placeholder until we have
+                              # the engine's figure)
 
 [imu]
 module = 1                    # which module carries the IMU (placeholder until decided); the sim logs its attitude

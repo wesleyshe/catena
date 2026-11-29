@@ -71,8 +71,9 @@ R_SHELL = HW["shell_diameter_mm"] / 2000             # shell outer radius (m), f
 CAD_PITCH = HW["pitch_mm"] / 1000                    # m: the pitch of the CAD module the meshes and boxes come from
 EE_PITCH = 0.140                                     # m: the module size make_ends.py's placeholders are for
 N_MODULES = HW["modules"]                            # default chain length, from the spec
-CORE_BOX = ((0.00185, -0.00557, -0.012775), (0.01475, 0.0163, 0.018825))  # body + both servos' cases: centre, half-size
-ARM_BOX = ((0, 0, 0.01665), (0.020, 0.005, 0.02165))                     # the C-handle: centre, half-size
+CORE_BOX = ((-0.001825, -0.002545, -0.01425), (0.018425, 0.01933, 0.0203))  # both servos, bracket, data board: centre,
+                                                                            # half-size (V8.2 CAD mesh bounds, 2026-11-29)
+ARM_BOX = ((0, 0, 0.02165), (0.031857, 0.005, 0.02665))                     # the C-handle and its screws (V8.2 CAD)
 BASE_RGBA, ARM_RGBA = "0.78 0.78 0.80 1", "0.20 0.45 0.95 1"
 PLATE = (0.5, 0.005)    # m: half-size and half-thickness of the plate an end is attached to when it isn't the floor
 DECK_T = 0.025          # m: half-thickness of the walking deck in the flight box (a landing foot presses ~9 mm in)

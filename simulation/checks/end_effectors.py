@@ -27,7 +27,7 @@ def check_end_effectors():
             fitted = t1 != "none"
             mass = sum(m0.body_mass) + k * (EE_MASS.get(t1, 0) + EE_MASS.get(tn, 0) + (EE_SERVO_MASS if fitted else 0))
             if not (joint_servos(m) == 22 + fitted and m.njnt == 23 + fitted and m.body("m1").id == 1 and m.body("m2").id == 3
-                    and abs(sum(m.body_mass) - mass) < 1e-9):
+                    and abs(sum(m.body_mass) - mass) < 1e-6):  # the XML writes masses to 7 digits
                 bad.append(f"{t1}/{tn}")
     check(not bad, f"all {len(EE_TYPES) ** 2} combinations of end types compile: m1_yaw only with ee1, m1 is body 1, "
           "m2 body 3, masses add up" + (f" (wrong: {', '.join(bad)})" if bad else ""))

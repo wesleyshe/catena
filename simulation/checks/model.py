@@ -58,14 +58,14 @@ def check_axes():
     arm = trimesh.load(f"{HERE}/meshes/arm.stl").vertices * 1000    # the C-handle, mm
     base = trimesh.load(f"{HERE}/meshes/base_mid.stl").vertices * 1000
     discs = arm[(np.abs(arm[:, 0]) > 16.7) & (np.hypot(arm[:, 1], arm[:, 2]) < 5.5)]  # its pitch pivots at x = +-20
-    hub = arm[arm[:, 2] > 35]                                                          # above the shell
+    hub = arm[arm[:, 2] > arm[:, 2].max() - 8]                                         # its top 8 mm: the hub
     dc = (discs[:, 1:].max(0) + discs[:, 1:].min(0)) / 2
     hc = (hub[:, :2].max(0) + hub[:, :2].min(0)) / 2
     spline = base[np.hypot(base[:, 0], base[:, 1]) < 2.5][:, 2].min()  # the yaw spline's end, below the module centre
     into = arm[:, 2].max() - (P * 1000 + spline)
     check(np.abs(dc).max() < 0.05, f"C-handle's pivots centred on the pitch axis: y,z offset {dc.round(3)} mm")
     check(np.abs(hc).max() < 0.05, f"C-handle's hub centred on the yaw axis: x,y offset {hc.round(3)} mm")
-    check(abs(arm[:, 2].max() - 38.3) < 0.01 and 0 < into < 3.25, f"hub top at +{arm[:, 2].max():.2f} mm; at the "
+    check(abs(arm[:, 2].max() - 48.3) < 0.01 and 0 < into < 3.25, f"hub top at +{arm[:, 2].max():.2f} mm; at the "
           f"{P * 1000:.0f} mm pitch the next module's yaw spline (its end {-spline:.2f} mm below its centre) sits {into:.2f} mm in")
 
 
