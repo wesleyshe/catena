@@ -54,26 +54,29 @@ def assets(asset):
         ET.SubElement(asset, "mesh", name=f"bay_look{k}", file=vis["mesh"])
 
 
-# The crew member's two poses, cabin frame (m, from the extra padding's top; x from where they stand, CREW_X; y from the
-# middle of the held modules): kneeling beside the chain lying on the padding (through the pull-up), and standing with
-# it held in the middle of the bay. Their arms reach from the shoulder to each held module.
-KNEEL = dict(foot=(-0.30, 0.06), knee=(0.10, 0.06), hip=(0.05, 0.48), pelvis=(0.08, 0.55), neck=(0.40, 0.80),
-             head=(0.58, 0.92), shoulder=(0.40, 0.80))
-STAND = dict(foot=(0.0, 0.06), knee=(0.0, 0.46), hip=(0.0, 0.86), pelvis=(0.0, 0.95), neck=(0.0, 1.40),
-             head=(0.0, 1.63), shoulder=(0.0, 1.42))
+# The crew member's two poses, cabin frame (m, from the extra padding's top; y from the middle of the held modules;
+# "-" and "+" are their two sides): lying flat on the mat beside the chain through the pull-up, on their back across the
+# bay with the head towards the chain and the arms over it, holding the chain (the bay is too short across for a person
+# lying straight, so the legs turn along the bay: an L); and standing at CREW_X, holding it in the middle of the bay.
+LIE = {"foot-": (-0.95, -0.85, 0.06), "foot+": (-0.75, -0.85, 0.06), "knee-": (-0.95, -0.45, 0.06),
+       "knee+": (-0.75, -0.45, 0.06), "hip-": (-0.95, -0.05, 0.06), "hip+": (-0.75, -0.05, 0.06),
+       "pelvis": (-0.85, 0.0, 0.14), "neck": (-0.38, 0.0, 0.14), "head": (-0.20, 0.0, 0.11),
+       "shoulder-": (-0.40, -0.20, 0.12), "shoulder+": (-0.40, 0.20, 0.12)}
+STAND = {"foot-": (CREW_X, -0.11, 0.06), "foot+": (CREW_X, 0.11, 0.06), "knee-": (CREW_X, -0.11, 0.46),
+         "knee+": (CREW_X, 0.11, 0.46), "hip-": (CREW_X, -0.11, 0.86), "hip+": (CREW_X, 0.11, 0.86),
+         "pelvis": (CREW_X, 0.0, 0.95), "neck": (CREW_X, 0.0, 1.40), "head": (CREW_X, 0.0, 1.63),
+         "shoulder-": (CREW_X, -0.20, 1.42), "shoulder+": (CREW_X, 0.20, 1.42)}
 
 
 def crew_segments(stand, hands):
     """The crew member's capsules [(from, to, radius)] (shins, thighs, torso, one arm per hand) and head (centre, radius),
-    in the cabin frame from the extra padding's top. stand: 0 kneeling, 1 standing, in between on the way up. hands:
-    (x, y, z) of each held module's centre."""
+    in the cabin frame from the extra padding's top. stand: 0 lying on the mat, 1 standing, in between on the way up.
+    hands: (x, y, z) of each held module's centre."""
     mid = sum(h[1] for h in hands) / len(hands)
-    at = {k: (CREW_X + KNEEL[k][0] + stand * (STAND[k][0] - KNEEL[k][0]), KNEEL[k][1] + stand * (STAND[k][1] - KNEEL[k][1]))
-          for k in KNEEL}
-    point = lambda k, dy: (at[k][0], mid + dy, at[k][1])
-    legs = [(point(a, side), point(b, side), 0.06) for a, b in (("foot", "knee"), ("knee", "hip")) for side in (-0.11, 0.11)]
-    arms = [(point("shoulder", 0.2 if y > mid else -0.2), (x - 0.05, y, z), 0.04) for x, y, z in hands]
-    return legs + [(point("pelvis", 0), point("neck", 0), 0.14)] + arms, (point("head", 0), 0.11)
+    point = lambda k: tuple(a + stand * (b - a) + (mid if i == 1 else 0) for i, (a, b) in enumerate(zip(LIE[k], STAND[k])))
+    legs = [(point(a + side), point(b + side), 0.06) for a, b in (("foot", "knee"), ("knee", "hip")) for side in "-+"]
+    arms = [(point("shoulder+" if y > mid else "shoulder-"), (x - 0.05, y, z), 0.04) for x, y, z in hands]
+    return legs + [(point("pelvis"), point("neck"), 0.14)] + arms, (point("head"), 0.11)
 
 
 def capsule(a, b):
@@ -89,7 +92,7 @@ def capsule(a, b):
 def crew(body, hands):
     """The crew member: a see-through picture (no mass, touches nothing), standing on the extra padding beside the chain
     held in the middle of the bay, on its aisle side. hands: (x, y, z) of each held module, cabin frame. flight.py poses
-    them at run time (kneeling by the chain on the padding, standing up with it) and fades them out once they let go.
+    them at run time (lying on the mat by the chain, standing up with it) and fades them out once they let go.
     Positions here are in the cabin body's frame (from HOLD)."""
     look = dict(rgba=CREW_RGBA, contype="0", conaffinity="0", mass="0", group="1")
     rel = lambda p: [x - h for x, h in zip(p, HOLD)]

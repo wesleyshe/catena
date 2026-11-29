@@ -73,6 +73,25 @@ def check_flight():
           f"sinks {', '.join(worst)}")
 
 
+def crew_extent(s):
+    """The crew member's figure, cabin frame from the extra padding's top: its lowest corner and its highest (m)."""
+    R, c, pts = s.bay_frame(), s.d.xpos[s.cabin], []
+    for g in s.crew + [s.crew_head]:
+        p, r, z = s.d.geom_xpos[g], s.m.geom_size[g, 0], s.d.geom_xmat[g].reshape(3, 3)[:, 2]
+        for end in ([p] if g == s.crew_head else [p - s.m.geom_size[g, 1] * z, p + s.m.geom_size[g, 1] * z]):
+            q = R.T @ (end - c) + make_bay.HOLD
+            pts += [q - r, q + r]
+    return np.min(pts, axis=0), np.max(pts, axis=0)
+
+
+def lying(lo, hi):
+    """Flat on the extra padding, inside the bay's nets: nothing in the mat, nothing higher than a lying body."""
+    mats = [g for g in make_bay.GEOMS if g["name"].startswith("bay_mat")]
+    x0 = min(g["pos"][0] - g["size"][0] for g in mats)
+    y0, y1 = min(g["pos"][1] - g["size"][1] for g in mats), max(g["pos"][1] + g["size"][1] for g in mats)
+    return lo[2] > -0.002 and hi[2] < 0.3 and lo[0] >= x0 and lo[1] >= y0 and hi[1] <= y1
+
+
 def fire_at(target, speed):
     """A lone shell (Ø80, one module's mass) fired straight at a bay part from 0.3 m off its cabin-side face: how far it
     gets past that face at most, and how deep the part is."""
@@ -116,7 +135,7 @@ def check_flight_parabola():
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     setup["flight"].update(pullup_s=7.0, pullout_s=7.0, jitter=False)
     seen = dict(held=0.0, force=0.0, top=0.0, plane=None, after=None, limp=0.0, out=False, start=None, droop=0.0,
-                rest=0.0, kneel=0.0, middle=None, stand=None, faded=None, seen_at=None)
+                rest=0.0, lo=np.full(3, np.inf), hi=np.full(3, -np.inf), middle=None, stand=None, faded=None, seen_at=None)
     held = lambda s: [s.bay_frame().T @ (s.d.xpos[s.m.eq_obj1id[e]] - s.d.xpos[s.cabin]) for e in s.hands]
     head = lambda s: (s.bay_frame().T @ (s.d.geom_xpos[s.m.geom("crew_head").id] - s.d.xpos[s.cabin]))[2] + make_bay.HOLD[2]
     alpha = lambda s: float(s.m.geom_rgba[s.m.geom("crew_head").id, 3])
@@ -128,7 +147,8 @@ def check_flight_parabola():
         if T < 0:  # on the padding with the crew member, as the plane pitches up
             seen["held"] = max(seen["held"], max(np.linalg.norm(a - b) for a, b in zip(held(s), seen["start"])))
             seen["rest"] = max(seen["rest"], s.gap)
-            seen["kneel"] = max(seen["kneel"], head(s))
+            lo, hi = crew_extent(s)
+            seen["lo"], seen["hi"] = np.minimum(seen["lo"], lo), np.maximum(seen["hi"], hi)
             q = np.array([s.d.qpos[s.m.jnt_qposadr[s.m.actuator_trnid[a, 0]]] for a in range(s.nj)])
             seen["droop"] = max(seen["droop"], math.degrees(float(np.abs(q - s.row0).max())))
             seen["top"] = max(seen["top"], s.parabola.pitch(s.fly_t))
@@ -148,11 +168,13 @@ def check_flight_parabola():
             seen["out"] = True
             seen["limp"] = max(seen["limp"], float(np.abs(s.d.actuator_force[:s.nj]).max()))
     s = flown(setup, watch=watch)
-    check(seen["rest"] < 0.01 and seen["held"] < 0.005 and seen["kneel"] < 1.2 and seen["force"] > 0.1,
+    lo, hi = seen["lo"], seen["hi"]
+    check(seen["rest"] < 0.01 and seen["held"] < 0.005 and seen["force"] > 0.1 and lying(lo, hi),
           f"on the padding with the crew member through 1 g and 1.8 g as the plane pitches up to "
           f"{math.degrees(seen['top']):.0f} deg: at most {seen['rest'] * 1000:.1f} mm above it, the hands (on "
           f"m{' and m'.join(map(str, f['hands']))}) keep it within {seen['held'] * 1000:.1f} mm of its place, pulling up to "
-          f"{seen['force']:.2f} N; the crew member kneels beside it (head at most {seen['kneel']:.2f} m up)")
+          f"{seen['force']:.2f} N; the crew member lies flat on the mat beside it (x {lo[0]:.2f} to {hi[0]:.2f} m, "
+          f"y {lo[1]:.2f} to {hi[1]:.2f} m, up to {hi[2]:.2f} m high)")
     check(seen["middle"] is not None and seen["middle"] < 0.005 and abs(seen["stand"] - 1.63) < 0.02,
           f"at zero g the crew member stands up (head at {seen['stand']:.2f} m) and brings it to the middle of the bay in "
           f"{f['lift_s']:g} s: the held modules' middle {seen['middle'] * 1000:.1f} mm from where it's let go")
@@ -170,8 +192,8 @@ def check_flight_parabola():
     check(abs(seen["seen_at"] - float(make_bay.CREW_RGBA.split()[3])) < 1e-6 and seen["faded"] == 0.0,  # rgba is float32
           f"then the crew member fades out: see-through ({seen['seen_at']:g}) as they let go, gone {f['fade_s']:g} s later")
     s.reset()
-    check(alpha(s) == seen["seen_at"] and head(s) < 1.2 and s.gap < 0.01,
-          f"Reset: back on the padding ({s.gap * 1000:.1f} mm above it) with the crew member kneeling beside it")
+    check(alpha(s) == seen["seen_at"] and lying(*crew_extent(s)) and s.gap < 0.01,
+          f"Reset: back on the padding ({s.gap * 1000:.1f} mm above it) with the crew member lying beside it")
 
     short = copy.deepcopy(setup)
     short["flight"]["zero_g_s"] = 10.0

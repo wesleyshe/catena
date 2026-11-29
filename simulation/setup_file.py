@@ -34,7 +34,7 @@ All the keys:
   level_g = 0.0                    # the parabola's g: 0, a Moon (0.16) or Mars (0.38) parabola, 1 (level flight)
   jitter = true                    # the leftover g in zero g (the spec's jitter_g), the same every take for one seed
   seed = 1
-  lift_s = 2.0                     # through the pull-up the chain lies on the padding, the crew member kneeling beside
+  lift_s = 2.0                     # through the pull-up the chain lies on the padding, the crew member lying beside
                                    # it; at zero g they stand up and bring it to the middle of the bay in this long
   release_s = 2.5                  # they let go this long after zero g is reached (at or after lift_s)
   start_s = 3.0                    # the sequence starts this long after zero g is reached (at or after release_s)

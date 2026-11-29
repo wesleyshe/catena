@@ -1,6 +1,6 @@
 """The flight: one parabola of the Novespace A310 (Parabola: the g and the plane's pitch over time, every duration a
 setup's [flight] setting, the defaults in the spec's [flight]), and Session's methods for the run in the bay (Flight):
-the chain in its start shape lying on the padding with the crew member kneeling beside it through the pull-up; at zero g
+the chain in its start shape lying on the padding with the crew member lying beside it through the pull-up; at zero g
 they stand up, bring it to the middle of the bay and let go, then fade out; the cabin turning with the plane, the gap
 to the bay, the servos going limp in the pull-out, the landing, and what the readouts and the viewer's big text say.
 """
@@ -116,7 +116,7 @@ class Flight:
         mujoco.mj_forward(self.m, self.d)
 
     def crew_pose(self, stand):
-        """The crew member's figure: kneeling (stand 0) to standing (1), hands on the held modules where they are now."""
+        """The crew member's figure: lying on the mat (stand 0) to standing (1), hands on the held modules where they are now."""
         if not self.crew:
             return
         R, c = self.bay_frame(), self.d.xpos[self.cabin]
