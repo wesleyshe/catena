@@ -1,12 +1,14 @@
 """Drive the chain: interactive viewer, fold-sequence playback, and logging.
 
-  mjpython play.py                                  viewer: Control-panel sliders + keyboard
-  mjpython play.py --seq ../sequences/fold_sequence.csv       viewer, playing the sequence
+  mjpython play.py                                  viewer: the floating chain, Control-panel sliders + keyboard
+  mjpython play.py --seq ../sequences/fold_sequence.csv       viewer, playing the sequence on the floating chain
   .venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless    no viewer, run and log only
-  .venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   a whole run from a setup file (setups/); one with
-      [flight] flies a whole parabola: held by strings through the 1.8 g pull-up, let go at zero g, onto the net
+  .venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   a whole parabola from a setup file: on the
+      padding through the 1.8 g pull-up, let go in the middle of the bay at zero g, onto the padding in the pull-out
   .venv/bin/python play.py --seq ../sequences/reorient_loop.csv --headless --speed 4 --spin 0 0 1 --air
-      flight-like: the sequence 4x faster (to fit a parabola), let go with 1 deg/s of spin, cabin air
+      flight-like on the floating chain: the sequence 4x faster, starting with 1 deg/s of spin, cabin air
+The viewer with a setup (mjpython play.py --setup FILE) builds it in the bay but doesn't fly: the control window's Play
+does that.
 The control window (panel.py, or double-click 'Chain Sim.command') starts this with --panel and sends it commands.
 This file is only the command line: the run is session.py, the viewer window viewer.py.
 
@@ -23,7 +25,7 @@ import mujoco
 import setup_file
 from flight import Parabola  # noqa: F401 (play.py's names, for verify.py and anyone's scripts: from play import ...)
 from sequence import LOG_DT, actuator, joint_servos, modules, read_sequence, target  # noqa: F401
-from session import HERE, ZERO_G_S, Session, load_model
+from session import HERE, Session, load_model
 from viewer import Commands, run_viewer  # noqa: F401
 
 
@@ -77,7 +79,8 @@ if __name__ == "__main__":
             while session.fly_t is not None if fly else session.seq_t < session.duration() - 1e-9:
                 session.advance()
             secs = session.duration() / session.speed if session.keys is not None else 0
-            print(f"ran {secs:g} s" + (f" (longer than {ZERO_G_S:g} s of zero g)" if secs > ZERO_G_S else ""))
+            left = session.zero_g_left()
+            print(f"ran {secs:g} s" + (f" (longer than the {left:g} s of zero g it has)" if secs > left else ""))
             if not fly:  # a flight prints its own summary as it lands
                 print(session.summary())
         else:

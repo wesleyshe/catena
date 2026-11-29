@@ -1,4 +1,4 @@
-# On the flight: held in the middle of the bay through the 1.8 g pull-up, let go at zero g; it turns with no push, but keeps the plane's pitch-over, which spoils the turn.
+# On the flight: on the padding through the 1.8 g pull-up, let go in the middle of the bay at zero g; it turns with no push, but keeps the plane's pitch-over, which spoils the turn.
 sequence = "reorient_loop.csv"
 move_s = 1.0
 hold_s = 0.25

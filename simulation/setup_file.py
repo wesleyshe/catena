@@ -15,12 +15,11 @@ All the keys:
   playback = 1.0                   # the viewer shows it this many times faster than real time (same physics)
   spin_deg_s = [0.0, 0.0, 0.5]     # spin about world x, y, z when the sequence starts: the leftover spin at release
   air = false                      # cabin air drag (the air density is in ../hardware/spec.toml)
+  start_pose = [0.0, 30.0, ...]    # the shape it lies on the padding in and is let go in: 24 angles (deg) in the
+                                   # sequence's column order (default: the sequence's first row; no sequence, straight)
 
   [engines]                        # the plasma engines at both ends (sequence columns ee1_n0, ee12_n0 fire them)
   thrust_N = 0.005                 # each one's push at full throttle (default: the spec's [engine] thrust_N)
-
-  start_pose = [0.0, 30.0, ...]    # the shape the crew member holds it in: 24 angles (deg) in the sequence's column
-                                   # order (default: the sequence's first row; no sequence, straight)
 
   [flight]                         # the parabola; every setup flies one (each key defaults to the spec's [flight]):
   level_s = 3.0                    # level flight (1 g) before the pull-up and after the pull-out
@@ -199,7 +198,7 @@ def toml(x):
 
 def save(path, setup, about=""):
     """Write `setup` (a dict like load's) as TOML, by hand because tomllib only reads: ALWAYS, then only the keys that
-    differ from DEFAULTS. No flight, no table. A sequence inside the repo is saved relative to sequences/, so the file
+    differ from DEFAULTS (in [engines] and [flight] too). A sequence inside the repo is saved relative to sequences/, so the file
     works on any computer."""
     seq = setup["sequence"]
     if seq:
@@ -220,10 +219,10 @@ def save(path, setup, about=""):
 def summary(setup):
     """What's in a setup besides its moves, in one line: the flight and how it starts."""
     f = setup["flight"]
-    parts = [f"a {f['level_g']:g} g parabola" if f["level_g"] else "a parabola" +
-             f" (pull-up {f['pullup_s']:g} s, zero g {f['zero_g_s']:g} s, pull-out {f['pullout_s']:g} s)"]
-    parts.append(f"held by m{f['hands'][0]} and m{f['hands'][1]} in the middle of the bay"
-                 + (" in its start pose" if setup["start_pose"] else "") + f", let go at T+{f['release_s']:g} s")
+    parts = [(f"a {f['level_g']:g} g parabola" if f["level_g"] else "a parabola")
+             + f" (pull-up {f['pullup_s']:g} s, zero g {f['zero_g_s']:g} s, pull-out {f['pullout_s']:g} s)"]
+    parts.append("lying on the padding" + (" in its start pose" if setup["start_pose"] else "")
+                 + f", held by m{f['hands'][0]} and m{f['hands'][1]}, let go in the middle of the bay at T+{f['release_s']:g} s")
     parts += ["air drag"] if setup["air"] else []
     parts += [f"rolled {f['roll_deg']:g} deg (pitch axes across the cabin at 90)"] if f["roll_deg"] else []
     if any(setup["spin_deg_s"]):

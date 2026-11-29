@@ -12,7 +12,7 @@ import setup_file
 from flight import Parabola
 import make_bay
 from make_chain import PRESETS
-from sequence import LOG_DT
+from sequence import LOG_DT, read_sequence
 from session import Session
 from spec import FLIGHT, MASS
 from checks.common import CHECK_SETUPS, check, load, HERE
@@ -229,6 +229,20 @@ def check_flight_parabola():
           f"settings change the run: with zero_g_s = 10 the zero-g phase lasts {zero:.1f} s and it lands "
           f"{land22 - s10.landing_T:.1f} s earlier than with 22 s")
     check(seen10["limp_playing"], "a sequence still playing when the pull-out begins: the servos go limp anyway")
+    long = copy.deepcopy(setup)
+    s19 = flown(long, until=-5.0)
+    left = long["flight"]["zero_g_s"] - long["flight"]["start_s"]  # what's left of zero g once the sequence starts
+    rows = len(read_sequence(long["sequence"], s19.m))
+    s19.play(long["sequence"], (left + long["flight"]["zero_g_s"]) / 2 / (rows - 1), 0.0)  # between the two
+    warned = "longer" in s19.readouts()["sequence"]
+    check(warned and s19.duration() < long["flight"]["zero_g_s"],
+          f"a {s19.duration():.1f} s sequence starting at T+{long['flight']['start_s']:g} s runs past the end of zero g "
+          f"({long['flight']['zero_g_s']:g} s), and the readout says so: {s19.readouts()['sequence']}")
+    settled = copy.deepcopy(setup)
+    settled["flight"]["level_g"] = 0.05  # it drifts down to the padding long before the pull-out
+    s5 = flown(settled)
+    check("already on" in s5.flight_result() and "at 0.0 m/s" not in s5.flight_result(),
+          f"resting on the padding when the pull-out begins isn't a landing: {s5.flight_result()}")
 
     folded = copy.deepcopy(setup)
     folded["start_pose"] = [0.0 if j % 2 == 0 else (110.0 if (j // 2) % 2 == 0 else -110.0) for j in range(24)]

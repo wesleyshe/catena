@@ -1,4 +1,4 @@
-"""Section 8: offscreen renders into renders/."""
+"""Section 7: offscreen renders into renders/."""
 import math
 import os
 

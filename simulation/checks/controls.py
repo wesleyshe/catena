@@ -6,12 +6,13 @@ import sys
 import tempfile
 
 import mujoco
+import numpy as np
 
 import panel
 import setup_file
 from flight import Parabola
 from sequence import read_sequence
-from viewer import Commands, overlay
+from viewer import SELECT_RGBA, Commands, highlight, overlay
 from checks.common import CHECK_SETUPS, FOLD_SEQ, HERE, check, load
 
 
@@ -42,6 +43,12 @@ def check_countdown():
           and all(len(line) <= 80 for line in text) and text[1].index("+2.0") == text[0].index("1.0 s") and len(text) > 3,
           "with the control window open the sim screen shows only the status line (the countdown, the g and the phase); "
           "the readouts go to the window, keys aligned and long lines wrapped")
+    m, _ = load(flight=setup_file.FLIGHT_DEFAULTS)
+    looks = {i: m.geom(f"m{i}_visual").rgba.copy() for i in range(1, 13)}
+    highlight(m, 3, looks)
+    kept = all((m.geom(f"m{i}_visual").rgba == looks[i]).all() for i in range(1, 13) if i != 3)
+    check(kept and tuple(m.geom("m3_visual").rgba) == tuple(np.float32(SELECT_RGBA)),
+          "selecting a module with the keys colours it and leaves every other part its own colour (the top engine too)")
     check_window()
 
 
@@ -190,5 +197,10 @@ def check_setup_files():
         for n in ast.walk(ast.parse(open(os.path.join(HERE, name + ".py")).read())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []
             bad += [f"{name}.py imports {x}" for x in names if x.split(".")[0] not in sys.stdlib_module_names | set(side)]
+    mars = setup_file.new()
+    mars["flight"]["level_g"] = 0.38
+    line = setup_file.summary(mars)
+    check("pull-up" in line and "0.38 g" in line and "lying on the padding" in line,
+          f"a setup's summary keeps its timings for a Moon or Mars parabola too: {line}")
     check(not bad, "panel.py and the files it imports use only the stdlib (so the window runs without MuJoCo)"
           + (f": {', '.join(bad)}" if bad else ""))

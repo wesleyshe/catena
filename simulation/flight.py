@@ -170,11 +170,12 @@ class Flight:
             self.m.actuator_biasprm[a, 1:3] = self.servo_bias
         self.limped = on
 
-    def bay_gap(self):
-        """The nearest the chain is to the bay (its padding, nets, posts, wall), in m, and which part that is."""
+    def bay_gap(self, parts=None):
+        """The nearest the chain is to the bay (its padding, nets, posts, wall; or just these parts), in m, and which
+        part that is."""
         best, fromto = (1.0, ""), np.zeros(6)
         for c in self.shells:
-            for b in self.bay:
+            for b in self.bay if parts is None else parts:
                 dist = mujoco.mj_geomDistance(self.m, self.d, c, b, best[0], fromto)
                 if dist < best[0]:
                     best = (dist, self.m.geom(b).name)
@@ -198,7 +199,7 @@ class Flight:
             self.release_s, self.pending = math.inf, None
         self.fly_t, self.released, self.touch, self.gap_min, self.landing, self.dip = 0.0, None, None, 1.0, None, 0.0
         self.fell, self.flown, self.release_spin, self.manual, self.clear = 0.0, True, 0.0, manual, False
-        self.landed_on, self.landing_T = "", None
+        self.landed_on, self.landing_T, self.settled, self.out_T = "", None, None, None
         self.limp(False)
         self.hands_on(True)
 
@@ -257,13 +258,17 @@ class Flight:
             self.gap_min = min(self.gap_min, self.gap)
             if self.touch is None and self.gap < TOUCH:
                 self.touch = (T, self.bay_gap()[1])
-        if phase == "pull-out":  # in the cabin's frame: the speed towards the floor, then the first touch of the bay
+        if phase == "pull-out":  # in the cabin's frame: the speed towards the floor, then the first touch of the padding
             R, c = self.bay_frame(), self.d.xpos[self.cabin]
-            if self.landing is None:
+            if self.landing is None and self.settled is None:
                 v = self.d.sensor("com_vel").data - np.cross((self.d.qvel[self.cabin_v], 0, 0), self.d.subtree_com[1] - c)
                 self.fell = max(self.fell, -float((R.T @ v)[2]))
-                if self.gap < TOUCH:
-                    self.landing, self.landed_on, self.landing_T = self.fell, self.bay_gap()[1], T
+                gap, part = self.bay_gap(self.padding)
+                if gap < TOUCH and self.out_T is None:  # lying there already as the pull-out began: no landing
+                    self.settled = part
+                elif gap < TOUCH:
+                    self.landing, self.landed_on, self.landing_T = self.fell, part, T
+            self.out_T = T if self.out_T is None else self.out_T
             low = min((R.T @ (self.d.geom_xpos[g] - c))[2] - self.m.geom_size[g][0] for g in self.shells)
             self.dip = max(self.dip, -self.m.body_pos[self.cabin][2] - low)  # how far below the extra padding's top
         if self.fly_t >= self.parabola.end:
@@ -275,7 +280,8 @@ class Flight:
         free = (f"let go at T+{self.released:.1f} s spinning {self.release_spin:+.1f} deg/s with the plane, "
                 if self.released is not None else "never let go, ")
         touch = f"first touched the {self.touch[1]} at T+{self.touch[0]:.1f} s" if self.touch else "touched nothing in zero g"
-        land = (f"landed on {self.landed_on} at {self.landing:.1f} m/s" if self.landing is not None else "hasn't landed")
+        land = (f"already on the {self.settled} as the pull-out began" if self.settled else
+                f"landed on {self.landed_on} at {self.landing:.1f} m/s" if self.landing is not None else "hasn't landed")
         return f"{free}nearest the bay {max(0.0, self.gap_min) * 1000:.0f} mm, {touch}; {land}"
 
     def flight_readouts(self):

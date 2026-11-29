@@ -37,7 +37,7 @@ uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python make_chain.py [--air] [--bay]               # writes chain.xml (--bay: in the bay, held)
 .venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless                 # floating, logs/run_log.csv
 .venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   # a whole parabola from a setup
-.venv/bin/mjpython play.py --setup FILE                      # the viewer alone (macOS needs mjpython); it draws the readouts
+.venv/bin/mjpython play.py --setup FILE                      # the viewer alone (macOS needs mjpython): built in the bay, no flight
 .venv/bin/python panel.py                                    # control window + viewer (= double-click Chain Sim.command)
 .venv/bin/python export_meshes.py                            # meshes/ from ../hardware/cad/V8.2 module and engines.3dm
 .venv/bin/python export_bay.py                               # meshes/bay.json and meshes/bay/ from ../hardware/cad/a310 bay.3dm

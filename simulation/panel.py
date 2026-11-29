@@ -3,7 +3,7 @@
 Double-click 'Chain Sim.command' in Finder, or run: .venv/bin/python panel.py
 It lays its settings over the loaded setup, writes that to panel_setup.toml, opens the MuJoCo viewer (play.py --setup,
 under mjpython) next to it, and sends the viewer commands over a local socket. The viewer sends live readouts back,
-shown here and drawn in the viewer.
+shown here (the viewer itself shows only the status line: the countdown, the g and the phase).
 """
 import copy
 import glob

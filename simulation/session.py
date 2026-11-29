@@ -209,6 +209,11 @@ class Session(Flight):
         self.ee_cols, self.ee_row, self.done = read_ee(path, self.m), None, False
         self.seq_name, self.seq_t, self.playing = os.path.basename(path), 0.0, True
 
+    def zero_g_left(self):
+        """Seconds of zero g a sequence has: from when it starts (start_s after zero g is reached) to the end of zero g;
+        the spec's zero g without a flight."""
+        return self.flight["zero_g_s"] - self.flight["start_s"] if self.flight else ZERO_G_S
+
     def duration(self):
         return (len(self.keys) - 1) * (self.move + self.hold) + self.hold
 
@@ -294,8 +299,8 @@ class Session(Flight):
             done = min(100, 100 * self.seq_t / self.duration())
             seq = f"{self.seq_name} {done:.0f}% ({'playing' if self.playing and done < 100 else 'paused' if not self.playing else 'done'})"
             secs = self.duration() / self.speed
-            zero = self.flight["zero_g_s"] if self.flight else ZERO_G_S
-            seq += f", {secs:.1f} s" + ("" if secs <= zero else f": longer than the {zero:g} s of zero g")
+            seq += f", {secs:.1f} s" + ("" if secs <= self.zero_g_left() else
+                                        f": longer than the {self.zero_g_left():g} s of zero g it has")
             if done >= 100 and not self.done:
                 self.done = True
                 print(f"{self.seq_name} done: {self.summary()}")

@@ -11,8 +11,8 @@ Kinematics (measured from 'V8.2 module and engines.3dm', see ../hardware/AGENTS.
   m{i+1}    next base, one pitch above, joint m{i+1}_yaw about +Z (its yaw horn is bolted to the hub).
 The ends are the plasma engines (make_ends.py): the bottom one (ee1) on module 1's yaw servo m1_yaw, the top one
 (m12) on its own yaw servo m12_yaw, with no pitch servo or arm. So the 12 bodies m1-m12 and ee1 have 23 joints.
-The bay (make_bay.py): our bay on the A310, on one body, "cabin", that turns with the plane; the chain starts held in
-its middle (flight.py runs the parabola).
+The bay (make_bay.py): our bay on the A310, on one body, "cabin", that turns with the plane. The model has the chain
+held in the bay's middle, where it's let go; a run lays it on the padding first (flight.py runs the parabola).
 """
 import argparse
 import math
@@ -40,7 +40,8 @@ PRESETS = {
 # shell_frac: share of the base mass in the shell (hollow sphere); the rest sits on the core box.
 # armature: the motor's inertia as felt at the joint through the gearbox (kg m^2, estimate; the AX-12A's was 0.002).
 # kv: servo braking as the joint nears its target (N m s/rad). Without it the chain rings like a spring after a move;
-#   these values make a 60 deg step settle in about 0.5 s with ~1 deg overshoot. Raise kv for stiffer, slower stops.
+#   these values make a 60 deg step at m6 overshoot 3.4 deg and settle within 1 deg in 1.2 s (V8.2 chain, 2026-11-29).
+#   Raise kv for stiffer, slower stops.
 # timestep: RK4 keeps the free-floating COM still (<0.01 mm in 12 s of random motion; implicitfast drifts ~100 mm),
 #   but it is only stable for timestep < ~2.8 * (I_twist + armature) / (4 * (damping + kv)), I_twist = one base's
 #   inertia about the chain axis. Lighter modules or more kv need a smaller timestep; run verify.py after changes.
@@ -53,8 +54,8 @@ HAND_SOLREF = "0.002 1"  # the crew member's hands (welds): stiff. MuJoCo scales
 KP_SATURATE = 10        # deg of position error at which the actuator reaches stall torque
 SERVO_LAG = 0.005       # s, first-order lag on servo targets; smooths 10 ms command steps so RK4 stays accurate
 GEAR_FRICTION = 0.07    # Coulomb friction in every joint, as a fraction of stall torque (plastic gearbox, estimate)
-CHAIN_ROLL = 0          # deg about the chain's long axis; 0 = pitch axes vertical, so pitch folds lie flat on the floor
-ROLLING_RESISTANCE = 0.03  # floor rolling-resistance coefficient (torque = this x shell radius x normal force).
+CHAIN_ROLL = 0          # deg about the chain's long axis; 0 = pitch axes vertical, so pitch folds lie flat on the padding
+ROLLING_RESISTANCE = 0.03  # the padding's and nets' rolling resistance (torque = this x shell radius x normal force).
                            # Chosen so a dropped chain settles in ~10 s; below ~0.01 the off-centre modules keep rocking.
 
 R_SHELL = HW["shell_diameter_mm"] / 2000             # shell outer radius (m), from the spec
@@ -77,7 +78,7 @@ def build(air=False, flight=None, thrust_N=None):
     kp = p["torque"] / math.radians(KP_SATURATE)
     damping = p["torque"] / p["speed"]           # servo slows to its no-load speed at stall torque
     span = ((n - 1) * p["pitch"] - make_ends.BOTTOM[0] + make_ends.TOP[1]) / p["pitch"]  # engine tip to tip, in pitches
-    height = span * p["pitch"] / 2 + 2 * R_SHELL * s  # float height: clear of where a floor would be
+    height = span * p["pitch"] / 2 + 2 * R_SHELL * s  # float height: the chain's lowest point above z = 0
     start_y = -(n - 1) * p["pitch"] / 2      # m1 along world y: the 12 modules centred on y = 0
     if flight:  # in the bay: the two held modules either side of where it's held
         height, start_y = make_bay.HOLD[2], -(sum(flight.get("hands", (3, 9))) / 2 - 1) * p["pitch"]
@@ -114,9 +115,6 @@ def build(air=False, flight=None, thrust_N=None):
         ET.SubElement(ET.SubElement(default, "default", {"class": cls}), "geom", attrs)
 
     asset = ET.SubElement(root, "asset")
-    ET.SubElement(asset, "texture", name="grid", type="2d", builtin="checker", rgb1="0.25 0.26 0.28", rgb2="0.32 0.33 0.35",
-                  width="512", height="512")
-    ET.SubElement(asset, "material", name="grid", texture="grid", texrepeat="5 5", texuniform="true", reflectance="0.1")
     for name in ("base_first", "base_mid", "arm", "engine_bottom", "engine_top"):
         ET.SubElement(asset, "mesh", name=name, file=f"{name}.stl", scale=v(s, s, s), inertia="shell")
     if flight:
@@ -124,7 +122,7 @@ def build(air=False, flight=None, thrust_N=None):
 
     world = ET.SubElement(root, "worldbody")
     ET.SubElement(world, "light", directional="true", pos="0 0 3", dir="0 0 -1", diffuse="0.5 0.5 0.5")
-    rolling = ROLLING_RESISTANCE * R_SHELL * s  # the floor's and the net's rolling friction
+    rolling = ROLLING_RESISTANCE * R_SHELL * s  # the padding's and nets' rolling friction
     if flight:  # the cabin joins the world after the chain, so m1 stays body 1
         cabin = make_bay.cabin(rolling, hands=[(0.0, start_y + (k - 1) * p["pitch"], make_bay.HOLD[2])
                                                 for k in flight.get("hands", (3, 9))])
