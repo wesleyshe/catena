@@ -23,7 +23,7 @@ def check_compile():
     print(f"  info  masses, sizes, ranges and servo for original14 come from {os.path.relpath(SPEC_FILE, HERE)}")
     for flight in (None, {"box_m": [2.0, 1.3, 1.9], "strings": []}):
         m, _ = load(flight=flight)
-        check(m.nu == 22 and m.njnt == 23 + bool(flight), f"{'in the flight box' if flight else 'floating'}: {m.nbody - 1} "
+        check(m.nu == 25 and m.njnt == 24 + bool(flight), f"{'in the flight box' if flight else 'floating'}: {m.nbody - 1} "
               f"bodies, {m.njnt - 1} hinges, {m.nu} actuators, {sum(m.body_mass):.3f} kg")
 
 
@@ -33,15 +33,17 @@ def check_axes():
     P = PRESETS["original14"]["pitch"]
     mujoco.mj_forward(m, d)
     R1, p1 = d.xmat[1].reshape(3, 3).copy(), d.xpos[1].copy()
-    for j in range(1, m.njnt):
+    chain = [j for j in range(1, m.njnt) if m.joint(j).name not in ("m1_yaw", "cabin_pitch")]  # m1_yaw: section 8
+    for j in chain:
         name, i = m.joint(j).name, int(m.joint(j).name[1:].split("_")[0])
         want_axis = (1, 0, 0) if name.endswith("pitch") else (0, 0, 1)
         if not (np.allclose(R1.T @ d.xaxis[j], want_axis) and np.allclose(R1.T @ (d.xanchor[j] - p1), (0, 0, (i - 1) * P))):
             check(False, f"{name}: axis {R1.T @ d.xaxis[j]}, anchor {R1.T @ (d.xanchor[j] - p1)}")
-    check(True, "all 22 joint axes/anchors at the zero pose: pitch = +X, yaw = +Z, both through the module centre")
+    check(True, f"all {len(chain)} joint axes/anchors at the zero pose (m1_yaw, the bottom engine's, is section 8's): "
+          "pitch = +X, yaw = +Z, both through the module centre")
 
     worst = 0.0
-    for j in range(1, m.njnt):
+    for j in chain:
         mujoco.mj_resetData(m, d)
         d.qpos[m.jnt_qposadr[j]] = math.radians(30)
         mujoco.mj_kinematics(m, d)
@@ -49,7 +51,7 @@ def check_axes():
         turn = rot(axis, math.radians(30))
         worst = max(worst, np.abs(R1.T @ d.xmat[b].reshape(3, 3) - turn).max())
         # every body after the joint must have rotated rigidly about the joint axis through its anchor
-        for k in range(b, m.nbody):  # bodies are numbered along the chain, so these are all downstream
+        for k in [k for k in range(b, m.nbody) if m.body(k).name.startswith("m")]:  # downstream (ee1 is m1's child)
             rest = np.array([0, 0, (int(m.body(k).name[1:].split("_")[0]) - 1) * P])
             worst = max(worst, np.abs(R1.T @ (d.xpos[k] - p1) - (anchor + turn @ (rest - anchor))).max())
     check(worst < 1e-9, f"30 deg test turn of each joint moves everything after it rigidly about that axis (err {worst:.1e})")
@@ -77,7 +79,7 @@ def check_contacts():
           f"next-nearest {(2 * P - 2 * R) * 1000:.0f} mm)")
     keys, ncon = read_sequence(FOLD_SEQ, m), 0
     while d.time < (len(keys) - 1) * 4 + 1:
-        d.ctrl[:] = target(keys, d.time, 3, 1)
+        d.ctrl[:len(keys[0])] = target(keys, d.time, 3, 1)
         mujoco.mj_step(m, d, nstep=20)
         ncon = max(ncon, d.ncon)
     check(ncon == 0, f"fold_sequence.csv: at most {ncon} contacts")

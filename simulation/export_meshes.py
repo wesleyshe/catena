@@ -6,7 +6,6 @@ Each STL is in a module frame: module centre (yaw/pitch axis intersection) at th
 +Z, metres. Bodies:
   base_first     module 1: shell + bracket + data board + yaw servo + pitch servo (its yaw servo turns the bottom engine)
   base_mid       modules 2-11: the same
-  base_last      module 12 without its pitch servo (used until the top engine replaces module 12)
   arm            the C-handle (pivot bosses, side plates, hub, screws), pivots about +X at the module centre
   engine_bottom  the bottom engine, in module 1's frame (it sits on m1's yaw spline, below m1)
   engine_top     the top engine, in the frame of module 12's place (80 mm past m11's centre)
@@ -149,7 +148,7 @@ def main():
 
     os.makedirs(OUT, exist_ok=True)
     full = parts["base"] + parts["pitch_servo"]
-    pick = {"base_first": full, "base_mid": full, "base_last": parts["base"], "arm": parts["arm"], **engines}
+    pick = {"base_first": full, "base_mid": full, "arm": parts["arm"], **engines}
     for fname, body in pick.items():
         n0 = sum(len(p.faces) for p in body)
         t = decimate(body) if n0 > MAX_TRIS else trimesh.util.concatenate(body)

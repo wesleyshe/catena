@@ -1,4 +1,4 @@
-"""Sections 6 and 9: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
+"""Sections 6 and 10: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
 import contextlib
 import io
 import math
@@ -12,7 +12,7 @@ from make_box import held_height
 from make_chain import PRESETS
 from sequence import LOG_DT
 from session import Session
-from spec import FLIGHT
+from spec import FLIGHT, MASS
 from checks.common import CHECK_SETUPS, check, load, HERE
 
 
@@ -27,12 +27,14 @@ def check_flight():
     check(abs(rate - 10) < 0.05 and abs(s.imu_turn() - 20) < 0.2,
           f"IMU: spinning at 10 deg/s for 2 s, its gyro reads {rate:.2f} deg/s and it has turned {s.imu_turn():.2f} deg")
     saved = PRESETS["original14"]["module_masses"]
-    PRESETS["original14"]["module_masses"] = [0.25] * 12  # borrowed for this check only
+    PRESETS["original14"]["module_masses"] = [0.25] * 11  # borrowed for this check only
     try:
         m, _ = load()
     finally:
         PRESETS["original14"]["module_masses"] = saved
-    check(abs(sum(m.body_mass) - 3.0) < 1e-9, f"12 weighed modules of 250 g make a {sum(m.body_mass):.3f} kg chain")
+    want = 11 * 0.25 + (MASS["engine_bottom_g"] + MASS["engine_top_g"]) / 1000
+    check(abs(sum(m.body_mass) - want) < 1e-6, f"11 weighed modules of 250 g and the two engines make a "
+          f"{sum(m.body_mass):.3f} kg chain ({want:.3f})")
     after = []
     for air in (False, True):
         m, d = load(air=air)
@@ -58,7 +60,7 @@ def check_flight():
 
 
 def check_flight_parabola():
-    print("9. a parabola in the flight box (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
+    print("10. a parabola in the flight box (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     m, d = load(**setup_file.build_args(setup))
     s = Session(m, d, None, setup)
@@ -98,7 +100,7 @@ def check_flight_parabola():
             if turned is None and s.keys is not None and s.seq_t >= s.duration():
                 turned = s.turned  # the turn as the sequence ends, before the pull-out
     check(turned is not None and s.landing is not None, f"with the jitter and the turn sequence, it flies and lands")
-    print(f"  info  ... and turns {turned:+.1f} deg about the box's vertical by the sequence's end (-30.0 in perfect zero g, "
+    print(f"  info  ... and turns {turned:+.1f} deg about the box's vertical by the sequence's end (-39.1 in perfect zero g, "
           f"let go at rest); {s.flight_result()}")
     p = Play_parabola(7, False, 1, 0.38)
     check(abs(-p.at(p.t0 + 5)[1][2] - 0.38) < 1e-9 and abs(math.degrees(p.top) - math.degrees(math.atan(0.62))) < 1e-9,
@@ -110,6 +112,6 @@ def check_flight_parabola():
     s.play(os.path.join(os.path.dirname(HERE), "sequences", "reorient_loop.csv"), 1.0, 0.25)
     while s.seq_t < s.duration() - 1e-9:
         s.advance()
-    check(abs(s.turned + 25.7) < 0.5, f"why: a free chain let go spinning 0.5 deg/s about the across axis turns "
-          f"{s.turned:+.1f} deg, not -30.0 (folding turns that spin into roll about its length), and its IMU turns "
+    check(abs(s.turned + 29.7) < 0.5, f"why: a free chain let go spinning 0.5 deg/s about the across axis turns "
+          f"{s.turned:+.1f} deg, not -39.1 (folding turns that spin into roll about its length), and its IMU turns "
           f"{s.imu_turn():.0f} deg")

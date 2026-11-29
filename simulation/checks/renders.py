@@ -34,6 +34,6 @@ def renders():
     keys = read_sequence(FOLD_SEQ, m)
     for t_snap, name in ((4.9, "fold_L"), (12.9, "fold_zigzag")):
         while d.time < t_snap:
-            d.ctrl[:] = target(keys, d.time, 3, 1)
+            d.ctrl[:len(keys[0])] = target(keys, d.time, 3, 1)
             mujoco.mj_step(m, d, nstep=20)
         render(m, d, f"{HERE}/renders/{name}.png", views, d.subtree_com[1], 2.2, (1000, 700))

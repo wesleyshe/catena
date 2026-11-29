@@ -10,22 +10,24 @@
 5. spin: the Spin command (one axis at a time), the spin-up when folded (skater effect), Stop spin, the tip-turn readout
 6. flight options: the IMU output, weighed modules, air drag and the flight box
 7. offscreen renders: one module, the straight 12-module chain, the L and zig-zag folds
-8. the countdown before a take: the spin and play wait for it, Stop calls it off, Play again starts it afresh
-9. a parabola in the flight box: the strings hold it through 1.8 g, let go cleanly at zero g, the turn survives the
+8. the plasma engines: both fitted, masses from the spec, m1_yaw twists the bottom engine, zero-g momentum, a = F/m,
+   the two engines' pushes cancel
+9. the countdown before a take: the spin and play wait for it, Stop calls it off, Play again starts it afresh
+10. a parabola in the flight box: the strings hold it through 1.8 g, let go cleanly at zero g, the turn survives the
    leftover g, the pull-out lands it on the net
-10. setup files: mistakes and keys removed in the flight revamp are refused, Save as then Load gives the same setup,
+11. setup files: mistakes and keys removed in the flight revamp are refused, Save as then Load gives the same setup,
     every setup and sequence is in order; the control window imports only the stdlib
 
 The checks are in checks/, one file per subject; this file runs them in order. A number (or several) runs just those
-sections: .venv/bin/python verify.py 9
+sections: .venv/bin/python verify.py 10
 """
 import sys
 
-from checks import common, controls, in_flight, model, physics, renders
+from checks import common, controls, engines, in_flight, model, physics, renders
 
 SECTIONS = [model.check_compile, model.check_axes, physics.check_momentum, model.check_contacts, physics.check_spin,
-            in_flight.check_flight, renders.renders, controls.check_countdown, in_flight.check_flight_parabola,
-            controls.check_setup_files]  # in the order they print, 1 to 10
+            in_flight.check_flight, renders.renders, engines.check_engines, controls.check_countdown,
+            in_flight.check_flight_parabola, controls.check_setup_files]  # in the order they print, 1 to 11
 
 if __name__ == "__main__":
     picked = [int(a) for a in sys.argv[1:]] or range(1, len(SECTIONS) + 1)

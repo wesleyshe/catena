@@ -22,14 +22,13 @@ no_load_speed_rad_s = 10.5    # 0.1 s/60°; against Feetech's datasheet at the v
 
 [mass]                        # placeholders until a module is weighed (2026-11-21): Wesley expects ~100 g a module; the
                               # CAD's printed parts are ~46 g in PLA (shell 38 g, body plates 3 g, C-handle 5 g)
-base_g = 90                   # a middle module without its arm: shell, body, both servos, wiring
-end_g = 90                    # module 12 until the top engine replaces it in the sim (then engine_top_g)
+base_g = 90                   # a module (m1-m11) without its arm: shell, bracket, data board, both servos, wiring
 engine_bottom_g = 150         # the bottom plasma engine, no servo (placeholder until weighed)
 engine_top_g = 160            # the top plasma engine with its yaw servo (placeholder until weighed)
 arm_g = 6                     # the C-handle and its screws
 # Once the modules are weighed, list each whole module here (base + arm, everything inside it, battery included),
-# m1 first; module 12 has no arm. With all 12 filled in, these replace base_g / end_g, and arm_g splits each one.
-# module_g = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+# m1 first. With all 11 filled in, these replace base_g, and arm_g splits each one. The engines have their own keys.
+# module_g = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 [engine]                      # the plasma engines at both ends of the chain
 thrust_N = 0.005              # each engine's push along the chain's axis at full throttle (placeholder until we have

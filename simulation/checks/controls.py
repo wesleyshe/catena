@@ -1,4 +1,4 @@
-"""Sections 8 and 10: the countdown before a take, and the setup files (and what the control window may import)."""
+"""Sections 9 and 11: the countdown before a take, and the setup files (and what the control window may import)."""
 import ast
 import glob
 import os
@@ -13,7 +13,7 @@ from checks.common import CHECK_SETUPS, FOLD_SEQ, HERE, check, load
 
 
 def check_countdown():
-    print("8. the countdown before a take: Play's commands wait for it, Stop calls it off")
+    print("9. the countdown before a take: Play's commands wait for it, Stop calls it off")
     take = [{"cmd": "reset"}, {"cmd": "countdown", "s": 5}, {"cmd": "spin", "rate": 10}, {"cmd": "play"}]
     c = Commands()
     first, held, then = c.ready(take, 100.0), c.ready([], 104.9), c.ready([], 105.0)
@@ -33,7 +33,7 @@ def check_countdown():
 
 
 def check_setup_files():
-    print("10. setup files: what they refuse, Save as then Load, every setup and sequence; the window's imports")
+    print("11. setup files: what they refuse, Save as then Load, every setup and sequence; the window's imports")
     with tempfile.TemporaryDirectory() as tmp:  # a sequence for the setups below to name
         seq = os.path.join(tmp, "twist.csv")
         with open(seq, "w") as f:
@@ -59,15 +59,17 @@ def check_setup_files():
         check(not missed, "setup files from before the flight revamp: preset, modules, slip ring, gravity, end effectors "
               "and the rod are refused, saying they were removed" + (f" (not refused: {', '.join(missed)})" if missed else ""))
         path = os.path.join(tmp, "round.toml")
-        mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True,
+        mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True, engines={"thrust_N": 0.02},
                               flight={**setup_file.FLIGHT_DEFAULTS, "strings": [1, 8], "jitter": False})
+        m_eng, _ = load(**setup_file.build_args(mine))
+        same_thrust = abs(m_eng.actuator("ee12_n0").gainprm[0] - 0.02) < 1e-12
         setup_file.save(path, mine, "a round trip")
-        same = setup_file.load(path) == mine and setup_file.about(path) == "a round trip"
+        same = setup_file.load(path) == mine and setup_file.about(path) == "a round trip" and same_thrust
         ours = setup_file.new(sequence=os.path.join(HERE, "..", "sequences", "fold_sequence.csv"))
         setup_file.save(path, ours)
         written = open(path).read()
         same = same and setup_file.load(path)["sequence"] == FOLD_SEQ and written.startswith('sequence = "fold_sequence.csv"')
-        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: timing, spin, air, the flight, "
+        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: timing, spin, air, engine thrust (reaching the model), the flight, "
               "and sequences in sequences/ or elsewhere; a file holds only sequence, timing and what isn't default")
 
     one = setup_file.single_axis_spin
@@ -96,7 +98,7 @@ def check_setup_files():
     ramps = Parabola.UP_S + Parabola.DOWN_S
     check(setup_file.RAMPS_S == ramps, f"the shortest 1.8 g phase a setup may ask for ({setup_file.RAMPS_S:g} s) is the "
           f"parabola's two ramps ({Parabola.UP_S:g} + {Parabola.DOWN_S:g} s)")
-    side, bad = ("panel", "setup_file", "make_chain", "make_box", "spec", "viewer_link"), []  # the control window and what it imports
+    side, bad = ("panel", "setup_file", "make_chain", "make_ends", "make_box", "spec", "viewer_link"), []  # the control window and what it imports
     for name in side:
         for n in ast.walk(ast.parse(open(os.path.join(HERE, name + ".py")).read())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []

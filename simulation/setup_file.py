@@ -16,6 +16,9 @@ All the keys:
   spin_deg_s = [0.0, 0.0, 0.5]     # spin about world x, y, z when the sequence starts: the leftover spin at release
   air = false                      # cabin air drag (the air density is in ../hardware/spec.toml)
 
+  [engines]                        # the plasma engines at both ends (sequence columns ee1_n0, ee12_n0 fire them)
+  thrust_N = 0.005                 # each one's push at full throttle (default: the spec's [engine] thrust_N)
+
   [flight]                         # the box on the parabolic flight; a missing table means none. Every key optional:
   box_m = [2.5, 1.3, 1.9]          # inside: along the chain (the cabin), across, height (default: the spec's box_mm)
   strings = [1, 5, 8, 12]          # modules held still in the middle, each by a string up and one down (default:
@@ -42,11 +45,12 @@ import os
 import tomllib
 
 from make_chain import N_MODULES
-from spec import FLIGHT, REPO, SEQ_DIR, SETUP_DIR  # sequences are at the repo root, shared with the robot software
+from spec import FLIGHT, REPO, SEQ_DIR, SETUP_DIR, SPEC  # sequences are at the repo root, shared with the robot software
 
 DEFAULTS = dict(sequence="", move_s=3.0, hold_s=1.0, speed=1.0, playback=1.0, spin_deg_s=[0.0, 0.0, 0.0], air=False,
-                flight={})
-TABLES = ("flight",)
+                engines={}, flight={})
+TABLES = ("engines", "flight")
+ENGINE_DEFAULTS = dict(thrust_N=float(SPEC["engine"]["thrust_N"]))  # [engines]: each engine's push at full throttle
 REMOVED = ("preset", "modules", "slip_ring", "gravity_m_s2", "ee1", f"ee{N_MODULES}", "rod")  # 2026-11-29: every run a flight
 FLIGHT_DEFAULTS = dict(box_m=[x / 1000 for x in FLIGHT["box_mm"]], strings=None, on_net=False, roll_deg=0.0, level_g=0.0, release_s=1.0,
                        start_s=1.5, hyper_s=float(FLIGHT["hypergravity_s"]), jitter=True, seed=1)  # strings None: default_strings
@@ -119,11 +123,17 @@ def load(path):
                              "V8.2 chain; delete it from the file")
         elif key == "flight":
             setup["flight"] = read_flight(name, val, n)
+        elif key == "engines":
+            if not isinstance(val, dict) or set(val) - set(ENGINE_DEFAULTS):
+                raise ValueError(f"{name}: [engines] keys are {', '.join(ENGINE_DEFAULTS)}")
+            setup["engines"] = {k: value(name, f"[engines] {k}", v, ENGINE_DEFAULTS[k]) for k, v in val.items()}
+            if setup["engines"].get("thrust_N", 0) < 0:
+                raise ValueError(f"{name}: [engines] thrust_N = {setup['engines']['thrust_N']:g}, it must be 0 or more")
         elif key in DEFAULTS and key not in TABLES:
             setup[key] = value(name, key, val, DEFAULTS[key])
         else:
             keys = ", ".join(k for k in DEFAULTS if k not in TABLES)
-            raise ValueError(f"{name}: unknown key {key!r}. Setup keys: {keys}, and the table [flight]")
+            raise ValueError(f"{name}: unknown key {key!r}. Setup keys: {keys}, and the tables [engines] and [flight]")
     for key, ok, rule in (("move_s", setup["move_s"] > 0, "more than 0"), ("hold_s", setup["hold_s"] >= 0, "0 or more"),
                           ("speed", setup["speed"] > 0, "more than 0"), ("playback", setup["playback"] > 0, "more than 0")):
         if not ok:
@@ -219,4 +229,4 @@ def single_axis_spin(spin):
 
 def build_args(setup):
     """make_chain.build()'s keyword arguments for this setup."""
-    return dict(air=setup["air"], flight=setup["flight"] or None)
+    return dict(air=setup["air"], flight=setup["flight"] or None, thrust_N=setup["engines"].get("thrust_N"))

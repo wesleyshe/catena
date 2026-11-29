@@ -10,9 +10,10 @@ import time
 import mujoco
 import numpy as np
 
+from ends import Engine
 from flight import AXES, FlightBox
 from make_chain import CHAIN_ROLL, build
-from sequence import LOG_DT, joint_servos, modules, read_sequence, target
+from sequence import LOG_DT, joint_servos, modules, read_ee, read_sequence, target
 from spec import FLIGHT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,22 +70,24 @@ class Session(FlightBox):
         self.static = {0, cabin} - {-1}  # bodies that are fixed things: the world, and the cabin with the box on it
         self.fixed = [g for g in range(model.ngeom) if model.geom_bodyid[g] in self.static]  # floor, plates, rod, box
         self.box = [g for g in self.fixed if model.geom(g).name.startswith(("box_", "net"))]  # the flight box and its net
-        self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith("_sphere")]
+        self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith(("_sphere", "_hull"))]  # the chain's
+        self.engines = {e: Engine(model, data, e) for e in ("ee1", "ee12")}  # the bottom and top engines
         self.strings = [t for t in range(model.ntendon) if "_string" in model.tendon(t).name]
         self.net = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "net")
-        self.setup, self.row0 = None, None
+        self.setup, self.row0, self.ee_cols, self.ee_row = None, None, {}, None
         self.flight, self.fly_t = None, None  # the setup's [flight], and the time into a parabola while flying
         self.turn_axis = self.pitch_axis(0.0)  # what turned is about: the pitch axes as the chain starts
         self.log = Logger(log_path, self.nj, self.log_names()) if log_path else None
         self.use_setup(setup) if setup else self.reset()
 
     def log_names(self):
-        """The log's columns after the standard ones: the flight's if the box is there."""
-        return ["g_x", "g_y", "g_z", "box_gap_mm", "string_N"] if self.box else []
+        """The log's columns after the standard ones: each engine's thrust, then the flight's if the box is there."""
+        return [f"{e}_thrust_N" for e in self.engines] + (["g_x", "g_y", "g_z", "box_gap_mm", "string_N"] if self.box else [])
 
     def log_columns(self):
+        engines = [f"{e.thrust():.4g}" for e in self.engines.values()]
         flight = [*(f"{x / 9.81:.4g}" for x in self.m.opt.gravity), f"{self.gap * 1000:.1f}", f"{self.tension():.4g}"]
-        return flight if self.box else []
+        return engines + (flight if self.box else [])
 
     def use_setup(self, setup):
         """Start from this setup from now on (and on Reset pose): the chain in its sequence's first row."""
@@ -102,9 +105,18 @@ class Session(FlightBox):
                 d.act[m.actuator_actadr[a]] = self.row0[a]
         mujoco.mj_forward(m, d)
 
+    def engine(self, name, throttle):
+        """Set one engine's throttle (0-1): "ee1" the bottom engine, "ee12" the top one."""
+        self.engines[name].throttle(throttle)
+
+    def engines_off(self):
+        for e in self.engines.values():
+            e.off()
+
     def reset(self):
         """Back to the start pose (the setup's, or floating straight), at rest; stops any sequence."""
         mujoco.mj_resetData(self.m, self.d)
+        self.engines_off()
         if self.setup:
             self.place()
         self.end_flight()
@@ -182,7 +194,7 @@ class Session(FlightBox):
 
     def play(self, path, move=3.0, hold=1.0):
         self.keys, self.move, self.hold = read_sequence(path, self.m), move, hold
-        self.done = False
+        self.ee_cols, self.ee_row, self.done = read_ee(path, self.m), None, False
         self.seq_name, self.seq_t, self.playing = os.path.basename(path), 0.0, True
 
     def duration(self):
@@ -195,6 +207,11 @@ class Session(FlightBox):
             self.d.qvel[self.cabin_v] = 0  # not flying: the box stays put
         if self.keys is not None and self.playing:
             self.d.ctrl[:self.nj] = target(self.keys, self.seq_t, self.move, self.hold)
+            row = min(int(self.seq_t // (self.move + self.hold)), len(self.keys) - 1)  # whose hold has begun
+            if row != self.ee_row:  # the sequence's engine columns, from each row's hold
+                self.ee_row = row
+                for column, values in self.ee_cols.items():
+                    self.engine(column[:-3], values[row])
             self.seq_t += LOG_DT * self.speed
         mujoco.mj_step(self.m, self.d, nstep=max(1, round(LOG_DT / self.m.opt.timestep)))
         mujoco.mj_forward(self.m, self.d)  # sensors for the current state (mj_step leaves them one step behind)
@@ -221,10 +238,11 @@ class Session(FlightBox):
             self.play(c["file"], c.get("move", 3.0), c.get("hold", 1.0))
         elif cmd == "pause":
             self.playing = False
+            self.engines_off()  # the timetable stops, and with it the engines
         elif cmd == "resume":
-            self.playing = self.keys is not None
+            self.playing, self.ee_row = self.keys is not None, None  # the current row's engine values again
         elif cmd == "restart":
-            self.seq_t, self.playing = 0.0, self.keys is not None
+            self.seq_t, self.playing, self.ee_row = 0.0, self.keys is not None, None
         elif cmd == "fly":
             self.fly(c.get("file", ""), c.get("move", 3.0), c.get("hold", 1.0), c.get("release"), c.get("start"),
                      c.get("hyper"), c.get("jitter"), c.get("spin"), c.get("manual", False))
@@ -232,6 +250,7 @@ class Session(FlightBox):
             self.let_go()
         elif cmd in ("stop", "straighten"):
             self.keys, self.playing = None, False
+            self.engines_off()
             if cmd == "stop" and self.fly_t is not None:
                 self.end_flight()
             if cmd == "straighten":
@@ -248,6 +267,8 @@ class Session(FlightBox):
             self.reset()
         elif cmd == "log":
             self.set_log(c["on"])
+        elif cmd == "engine":
+            self.engine(c["end"], float(c["throttle"]))
 
     def summary(self):
         """One line on how the run went, printed when a headless run ends."""
@@ -277,4 +298,5 @@ class Session(FlightBox):
                 "|L|": f"{L:.1e} kg m^2/s", "max torque": f"{np.abs(d.actuator_force[:self.nj]).max():.2f} N m",
                 "contacts": str(d.ncon), "log": os.path.relpath(self.log.path, HERE) if self.log else "off",
                 **({"turned, space": f"{self.turned_space:+.1f} deg (turned is in the box)"} if self.cabin >= 0 else {}),
+                "engines": ", ".join(f"{k} {e.thrust() * 1000:.1f} mN" for k, e in self.engines.items()),
                 **self.flight_readouts()}

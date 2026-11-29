@@ -9,8 +9,8 @@ Kinematics (measured from 'V8.2 module and engines.3dm', see ../hardware/AGENTS.
   m{i}      base: shell + bracket + data board + servos. Module 1 has the free joint.
   m{i}_arm  the C-handle, joint m{i}_pitch about +X through the module centre.
   m{i+1}    next base, one pitch above, joint m{i+1}_yaw about +Z (its yaw horn is bolted to the hub).
-Module 1's yaw servo has nothing to turn (yet) and the last module has no pitch servo or arm, so N modules have 2N-2
-joints.
+The ends are the plasma engines (make_ends.py): the bottom one (ee1) on module 1's yaw servo m1_yaw, the top one
+(m12) on its own yaw servo m12_yaw, with no pitch servo or arm. So the 12 bodies m1-m12 and ee1 have 23 joints.
 The flight box (make_box.py): the acrylic box on the plane with a net across it, and strings that hold the chain still
 in the middle until the run (flight.py) lets them go at zero g, all on one body, "cabin", that turns with the plane.
 """
@@ -20,6 +20,7 @@ import os
 import xml.etree.ElementTree as ET
 
 import make_box
+import make_ends
 from spec import FLIGHT, HW, MASS, SERVO, SPEC, v
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,11 +32,11 @@ WEIGHED = [g / 1000 for g in MASS.get("module_g", [])]  # whole modules (base + 
 PRESETS = {
     "original14": dict(servo=SERVO["model"], torque=SERVO["stall_torque_Nm"], speed=SERVO["no_load_speed_rad_s"],
                        pitch=HW["pitch_mm"] / 1000, timestep=0.0005, base_mass=MASS["base_g"] / 1000,
-                       end_mass=MASS["end_g"] / 1000, arm_mass=MASS["arm_g"] / 1000, module_masses=WEIGHED,
+                       arm_mass=MASS["arm_g"] / 1000, module_masses=WEIGHED,
                        shell_frac=0.42, armature=0.0002, kv=0.15),  # shell: 38 g of the base's 90 g (7 cm CAD, PLA)
 }
 # torque: stall torque (N·m); speed: no-load speed (rad/s); pitch: module centre-to-centre (m).
-# base_mass: middle module without its arm (kg); end_mass: modules 1 and N (one servo fewer, plus U2D2 + power hub).
+# base_mass: a module without its arm (kg); the engines' masses are make_ends.py's (from the spec).
 # shell_frac: share of the base mass in the shell (hollow sphere); the rest sits on the core box.
 # armature: the motor's inertia as felt at the joint through the gearbox (kg m^2, estimate; the AX-12A's was 0.002).
 # kv: servo braking as the joint nears its target (N m s/rad). Without it the chain rings like a spring after a move;
@@ -63,8 +64,8 @@ BASE_RGBA, ARM_RGBA = "0.78 0.78 0.80 1", "0.20 0.45 0.95 1"
 # The flight box's numbers are at the top of make_box.py.
 
 
-def build(air=False, flight=None):
-    """air: cabin air drag on the shells. flight: {"box_m": [along, across, height], "strings": [modules], "roll_deg": 0}
+def build(air=False, flight=None, thrust_N=None):
+    """air: cabin air drag on the shells. thrust_N: each engine's push at full throttle (None: spec.toml [engine]). flight: {"box_m": [along, across, height], "strings": [modules], "roll_deg": 0}
     puts the chain in the flight box (its floor at z = 0, centred, the net across it), straight in the middle and rolled
     roll_deg about its length (90: the pitch axes across the cabin, along the plane's pitch axis), with four strings per
     listed module: to the top and bottom edges of the box's long sides, fanned out along the chain (STRING_FAN), the
@@ -73,7 +74,7 @@ def build(air=False, flight=None):
     s = p["pitch"] / CAD_PITCH                   # geometric scale of the meshes, the shell and the mass boxes (1)
     kp = p["torque"] / math.radians(KP_SATURATE)
     damping = p["torque"] / p["speed"]           # servo slows to its no-load speed at stall torque
-    span = n                                     # modules end to end
+    span = ((n - 1) * p["pitch"] - make_ends.BOTTOM[0] + make_ends.TOP[1]) / p["pitch"]  # engine tip to tip, in pitches
     height = span * p["pitch"] / 2 + 2 * R_SHELL * s  # float height: clear of where a floor would be
     if flight:
         along, across, tall = flight["box_m"]
@@ -83,8 +84,8 @@ def build(air=False, flight=None):
                   else make_box.held_height(flight["box_m"]))  # held in the middle of the room above the net
     roll = math.radians(CHAIN_ROLL + (flight.get("roll_deg", 0.0) if flight else 0.0))  # in the box it can roll
     weighed = p.get("module_masses") or []
-    if weighed and len(weighed) != n:
-        print(f"note: spec.toml lists {len(weighed)} module weights for a {n}-module chain; using base_g / end_g instead")
+    if weighed and len(weighed) != n - 1:
+        print(f"note: spec.toml lists {len(weighed)} module weights for {n - 1} modules (m1-m11); using base_g instead")
         weighed = []
 
     root = ET.Element("mujoco", model=f"chain_v8_{n}")
@@ -117,7 +118,7 @@ def build(air=False, flight=None):
     ET.SubElement(asset, "texture", name="grid", type="2d", builtin="checker", rgb1="0.25 0.26 0.28", rgb2="0.32 0.33 0.35",
                   width="512", height="512")
     ET.SubElement(asset, "material", name="grid", texture="grid", texrepeat="5 5", texuniform="true", reflectance="0.1")
-    for name in ("base_first", "base_mid", "base_last", "arm"):
+    for name in ("base_first", "base_mid", "arm", "engine_bottom", "engine_top"):
         ET.SubElement(asset, "mesh", name=name, file=f"{name}.stl", scale=v(s, s, s), inertia="shell")
 
     world = ET.SubElement(root, "worldbody")
@@ -129,10 +130,7 @@ def build(air=False, flight=None):
     parent = world
     yaw_limits = dict(range=v(-math.radians(YAW_RANGE), math.radians(YAW_RANGE)))
     for i in range(1, n + 1):
-        if weighed:  # a weighed module includes its arm (module N has none)
-            base_mass = weighed[i - 1] - (p["arm_mass"] if i < n else 0)
-        else:
-            base_mass = p["end_mass"] if i in (1, n) else p["base_mass"]
+        base_mass = weighed[i - 1] - p["arm_mass"] if weighed and i < n else p["base_mass"]  # a weighed module has its arm
         if i == 1:  # module frame: x = pitch axis, z = along the chain -> world +Y, rolled by CHAIN_ROLL
             body = ET.SubElement(parent, "body", name="m1", pos=v(0, -(n - 1) * p["pitch"] / 2, height),
                                  xyaxes=v(math.sin(roll), 0, math.cos(roll), math.cos(roll), 0, -math.sin(roll)))
@@ -141,17 +139,18 @@ def build(air=False, flight=None):
         else:
             body = ET.SubElement(parent, "body", name=f"m{i}", pos=v(0, 0, p["pitch"]))
             ET.SubElement(body, "joint", dict(name=f"m{i}_yaw", axis="0 0 1", **yaw_limits))
-        mesh = "base_first" if i == 1 else "base_last" if i == n else "base_mid"
+        if flight and i in flight["strings"]:  # where its strings tie on
+            make_box.tie_ons(body, i, n, p["pitch"], flight["box_m"], roll, R_SHELL, s)
+        if i == n:  # the top engine: its own yaw servo (m12_yaw), no pitch servo, no arm
+            make_ends.top(body)
+            break
+        mesh = "base_first" if i == 1 else "base_mid"
         ET.SubElement(body, "geom", {"class": "visual", "mesh": mesh, "rgba": BASE_RGBA, "name": f"m{i}_visual"})
         ET.SubElement(body, "geom", {"class": "collision", "name": f"m{i}_sphere", "mass": v(base_mass * p["shell_frac"])})
         ET.SubElement(body, "geom", {"class": "mass", "pos": v(*(c * s for c in CORE_BOX[0])),
                                      "size": v(*(h * s for h in CORE_BOX[1])), "mass": v(base_mass * (1 - p["shell_frac"]))})
         if i == imu:
             ET.SubElement(body, "site", name="imu", size=v(0.01 * s))  # at the module centre, axes = the module frame
-        if flight and i in flight["strings"]:  # where its strings tie on
-            make_box.tie_ons(body, i, n, p["pitch"], flight["box_m"], roll, R_SHELL, s)
-        if i == n:
-            break
         arm = ET.SubElement(body, "body", name=f"m{i}_arm")
         r = math.radians(PITCH_RANGE)
         ET.SubElement(arm, "joint", name=f"m{i}_pitch", axis="1 0 0", range=v(-r, r))
@@ -160,15 +159,18 @@ def build(air=False, flight=None):
                                     "size": v(*(h * s for h in ARM_BOX[1])), "mass": v(p["arm_mass"])})
         parent = arm
 
+    make_ends.bottom(first, yaw_limits)  # last of m1's children, so the chain's body ids don't move (m1 stays body 1)
     if flight:
         world.append(cabin)  # after the chain, so m1 stays body 1
 
-    # actuators in CSV order: m1_pitch, m2_yaw, m2_pitch, ..., mN_yaw (m1_yaw turns nothing yet, mN has no pitch)
+    # actuators in CSV order: m1_yaw (the bottom engine), m1_pitch, ..., m12_yaw (the top engine; it has no pitch), then
+    # the two engines' thrust
     act = ET.SubElement(root, "actuator")
     for i in range(1, n + 1):
         for j, lim in ((f"m{i}_yaw", YAW_RANGE), (f"m{i}_pitch", PITCH_RANGE)):
-            if j not in (f"m{n}_pitch", "m1_yaw"):
+            if j != f"m{n}_pitch":
                 ET.SubElement(act, "position", name=j, joint=j, ctrlrange=v(-math.radians(lim), math.radians(lim)))
+    make_ends.actuators(act, thrust_N)
 
     contact = ET.SubElement(root, "contact")   # neighbours stay one pitch apart, never touch: skip them
     for i in range(1, n):
