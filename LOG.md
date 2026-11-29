@@ -3,6 +3,13 @@
 Newest first. This file covers root files, `sequences/`, `experiments/` and `docs/`. Each area has its own `LOG.md`.
 The format is in the root `AGENTS.md`.
 
+## 2026-11-29 · Wesley (Claude Code)
+- **`docs/design/2026-11-29-a310-test-area.html`:** a draft mock-up of the A310 ZERO-G test area for the Rhino model,
+  with a plan, a section, the stud detail, a bay of nets like the in-flight photo, a list of components and the open
+  questions. It comes from ITF pages 7, 9 and 22 plus `experiments/flight_space.md`. Each number is marked as printed
+  in the ITF, read off a figure, seen in the photo, or a placeholder. Nothing is modelled yet.
+- **Checked:** rendered in Chrome and looked over each sheet. No sim or spec change.
+
 ## 2026-11-21 · Wesley (Claude Code)
 - **Shared facts changed: the robot is the 7 cm SCS0009 build** (root `AGENTS.md`): spacing 70 mm, shell Ø70 mm,
   pitch ±119°, SCS0009 servos, and ee1 (a module with no servos, on m1's yaw servo) is part of the build, so it has 23

@@ -25,6 +25,7 @@ BOM decisions. History is in `LOG.md`.
 | Path | What it is |
 |---|---|
 | `cad/7cm module.3dm` | The current design: one 7 cm module (Rhino 8, mm). The source for every sim mesh: the chain repeats it every 70 mm. **Never modify.** |
+| `cad/a310 bay.3dm` | Our bay on the A310 ZERO-G (Rhino 8, mm), edited by hand: a 4 m slice of the test area (x 2–6 m from its front, centreline to the starboard wall) with the floor, its padding and seat tracks, the starboard wall and ceiling (in 1 m pieces), and a 2 m bay at x 3–5 m: nets on the aisle side and both ends, a Ø40 mm post at each aisle corner, and 70 mm of extra padding on the bay's floor. The cabin follows Novespace's ITF; the bay is our proposal. Numbers and sources: `../docs/design/2026-11-29-a310-test-area.html`. Frame: x aft from the front of the test area, y starboard, z up from the stud tops. |
 | `cad/archive/` | Designs that have been replaced, kept for reference: `2026-11-21 complete chain.3dm` and `2026-11-21 Single module existing.3dm`, the 14 cm AX-12A chain. |
 | `electronics.md` | The STS3032 build's electronics (superseded, see Status): controller, servo IDs, the two power designs with the sim's numbers, parts lists, wiring rules, what to check on the test servos. |
 | `spec.toml` | The chain's numbers (module count, spacing, shell, ranges, servo, masses), plus the IMU's module and the flight environment (the A310's g profile and leftover g, the experiment box and its net, cabin air). **The sim and the robot software read this file**, so it's the one place to change a number. |
