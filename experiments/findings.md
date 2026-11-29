@@ -14,6 +14,15 @@ re-run one before quoting it for the 7 cm build. Re-run so far (2026-11-21): the
 (`reorient_loop.csv` at flight timing, perfect zero g, let go at rest) is −30.9° on the 7 cm chain and −31.2° on
 `feetech85` (−30.3° before); the L fold spins a 20°/s chain up to 32.1°/s (31.9 before).
 
+**Since 2026-11-29 `original14` is the V8.2 chain with the plasma engines** (eleven Ø80 mm modules at 80 mm pitch and
+an engine at each end), and every run flies in the bay on the A310 (`../simulation/AGENTS.md`). Every finding below
+was measured on an older chain (the 14 cm AX-12A, `feetech85`, or the 7 cm SCS0009), and those in "The flight box"
+and "The class simulations" in the old flight box with strings and a net, which is gone: re-run one before quoting it
+for the V8.2 build. Re-run so far (2026-11-29, `verify.py`): the 4-loop falling-cat turn (`reorient_loop.csv` at
+flight timing, perfect zero g, let go at rest) is −39.1° on the V8.2 chain, and −29.7° let go spinning 0.5°/s about
+the across axis; the L fold spins a 20°/s chain up to 31.7°/s; from rest, swinging the tip (m11_pitch 90°) turns the
+rest −3.8°. In a whole parabola (`1a_turn`, no jitter) it's let go at T+2.5 s spinning −3.3°/s with the plane.
+
 To add one, write the question, the run (sequence, joint and angle, or command), and the measured numbers.
 
 ## A joint splits its turn by inverse moment of inertia (mass × distance²); length dominates

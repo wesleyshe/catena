@@ -3,6 +3,19 @@
 Newest first. The format is in the root `AGENTS.md`.
 
 ## 2026-11-29 · Wesley (Claude Code)
+- **The build is the V8.2 module with the plasma engines: `cad/V8.2 module and engines.3dm`** (a byte copy of Wesley's
+  `CATENA_PLASMA ENGINE_Module.3dm`, sha256 3ba5fdc6). The 7 cm module moved to `cad/archive/2026-11-29 7cm module.3dm`.
+- `spec.toml`: pitch 80 mm, shell Ø80 mm, 12 places (m12 is the top engine), pitch range kept at ±119° (shells two
+  modules apart touch at 120.0°, the C-handle's stem would meet the slot's end at 120.9°); `[mass]` gains
+  `engine_bottom_g` 150 and `engine_top_g` 160 (placeholders), `end_g` goes and `module_g` lists 11; new `[engine]
+  thrust_N` = 0.005 (placeholder); `[flight]` is now the parabola's timeline (`level_s`, `pullup_s`, `zero_g_s`,
+  `pullout_s`, ramps) and the bay's padding (`padding_sink_mm` 5, `padding_damping` 0.6: a bounce of e ≈ 0.25), with
+  the old box's `box_mm`, `net_height_mm`, `parabola_s` and `hypergravity_s` removed.
+- `AGENTS.md`: Status, Files, Reading the CAD, Measurements and Kinematics rewritten for V8.2 (the base/arm grouping
+  confirmed by Wesley); measured from the CAD's mesh bounds.
+- **Checked:** `simulation/verify.py` ALL CHECKS PASSED (its section 1 matches the meshes to this CAD and the bay's).
+
+## 2026-11-29 · Wesley (Claude Code)
 - **New: `cad/a310 bay.3dm`**, our bay on the A310, from sheet 5 of `docs/design/2026-11-29-a310-test-area.html`.
   I built it in Rhino through the Rhino MCP, and Wesley cut it down by hand to what the sim needs: a 4 m slice of the
   test area (x 2–6 m), the floor with padding and tracks S1–S5, the starboard wall and ceiling in 1 m pieces, and a 2 m

@@ -2,6 +2,36 @@
 
 Newest first. The format is in the root `AGENTS.md`.
 
+## 2026-11-29 · Wesley (Claude Code)
+- **The flight revamp** (`../docs/design/2026-11-29-flight-sim-revamp-design.md`, `-plan.md`): every run is one A310
+  parabola in our bay, and the window is flight-only.
+  - **Model:** the V8.2 chain (`export_meshes.py` reads `V8.2 module and engines.3dm`: base = shell, servos, data
+    board and the printed piece holding the servos; arm = the other printed pieces and screws) with the plasma engines
+    (`make_ends.py`, `ends.Engine`: the bottom one on `m1_yaw`, the top one on `m12_yaw`; thrust `ee1_n0`, `ee12_n0`).
+    The bay is new: `export_bay.py` writes `meshes/bay.json` (40 collision parts; each wall piece cut into a 30 mm
+    box per flat face, since MuJoCo would collide with a mesh's hull) and `meshes/bay/`; `make_bay.py` builds the cabin
+    from them. Padding: 5 mm sink at 1 g, damping 0.6 (e ≈ 0.25, from a drop test); nets: 20 mm sag, damping 0.3.
+  - **The run** (`flight.py`): the chain lies on the extra padding, 0.40 m forward of the bay's middle, held at m3 and
+    m9 by a see-through crew member lying beside it (as in Wesley's top-view sketch: arms in two segments, a waist
+    and a chest); at zero g they stand up and bring it to the middle (`lift_s`), let go (`release_s`), and fade out
+    (`fade_s`); the sequence starts at `start_s`; the servos go limp in the pull-out; it lands on the padding. Every
+    timing is a `[flight]` setting and a field in the window; `read_flight` refuses timelines that can't fly.
+  - **The hands** are welds holding at each module's centre (anchor = the module in the cabin's frame) with solref
+    0.002: MuJoCo scales a weld's stiffness by the inertia it holds (0.02 let them move 90 mm at 1.8 g), and with the
+    weld's point at the cabin's origin, 1.1 m away, a module's small turn showed as a 3–4 mm shift.
+  - **The window:** Setup, Sequence (start shape), Engines, Flight (every timing), Record, Readouts. The readouts show
+    only in the window; the viewer draws just the status line (the countdown, the g, the phase).
+  - **Removed** (kept on the local branch `sim/grabbing-archive`): end effectors, the rod and pole climb, plates,
+    walking, the floor and gravity options, the slip ring, presets other than `original14`, the flight box with its
+    strings and net, Straighten, the one-axis Spin box; `make_box.py`, `stall_sweep.py`, `pole_climb_design.py`,
+    `power_check.py`, `checks/end_effectors.py`, `meshes/base_last.stl`. Setup keys from before are refused, naming
+    what replaced them. `verify.py` went from 16 sections to 11.
+- **Key numbers moved** (new chain, not looser tolerances): the L fold 32.1 → 31.7 deg/s; the tip swing −2.0 → −3.8°
+  (the heavier top engine); the reorient loop in perfect zero g −31.2 → −39.1° and let go spinning 0.5 deg/s
+  −23.1 → −29.7° (heavier ends turn the middle more); the weighed check is 11 modules plus the engines.
+- **Checked:** `verify.py` ALL CHECKS PASSED; the real window opened from `Chain Sim.command` and flew a parabola in
+  the bay (the viewer seen through the computer-use tools); off-screen renders of the crew member's poses.
+
 ## 2026-11-21 · Wesley (Claude Code)
 - **The sim models the 7 cm SCS0009 chain** (the CAD and the numbers: `../hardware/LOG.md`). `meshes/` re-exported from
   `7cm module.3dm`. `export_meshes.py` now reads a one-module file: base = shell, body and both servos (module 12

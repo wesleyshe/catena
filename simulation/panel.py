@@ -180,10 +180,11 @@ class Panel:
                         variable=self.cabin_cam, command=self.send_camera).grid(row=5, column=0, sticky="w", pady=(4, 0))
         ttk.Button(f, text="Rebuild + open viewer  (applies the shape, hands, roll and air drag)",
                    command=self.open_viewer).grid(row=6, column=0, sticky="we", pady=(4, 0))
-        ttk.Label(f, text="Play flies the whole parabola: held in the middle of the bay in its shape through level flight and "
-                          "the pull-up, let go at T+ (T+0: zero g reached), the sequence, limp in the pull-out, onto the "
-                          "padding. By hand: Start the parabola, Let go when you like, then Play the sequence. The numbers "
-                          "apply at Play.", wraplength=470, foreground="gray40").grid(row=7, column=0, sticky="w", pady=(4, 0))
+        ttk.Label(f, text="Play flies the whole parabola: on the padding in its shape, the crew member lying beside it, "
+                          "through level flight and the pull-up; at zero g (T+0) they stand up with it, let go in the "
+                          "middle of the bay at T+, and fade out; the sequence, limp in the pull-out, onto the padding. By "
+                          "hand: Start the parabola, Let go when you like, then Play the sequence. The numbers apply at "
+                          "Play.", wraplength=470, foreground="gray40").grid(row=7, column=0, sticky="w", pady=(4, 0))
 
     def section_record(self, side):
         """Record: the log, a screenshot, and this folder in Finder."""
