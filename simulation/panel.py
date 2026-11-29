@@ -13,119 +13,19 @@ import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
 import setup_file
-from make_chain import N_MODULES, PRESETS
-from make_ends import EE_DEFAULTS, EE_TYPES, FACINGS
+from make_chain import N_MODULES
 from setup_file import FLIGHT_DEFAULTS, SEQ_DIR, SETUP_DIR, default_strings
 from viewer_link import ViewerLink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL_SETUP = os.path.join(HERE, "panel_setup.toml")  # what the open viewer was built from (git-ignored)
 SPIN_AXES = ["vertical (z)", "along chain (y)", "across (x)"]  # the letter before ")" is what the viewer gets
-STARTS = ["floating", "on a surface", "on the rod"]
 COUNTDOWN_S = 5  # the Countdown s box starts here: Play and Restart show T-5 ... T-1 in the viewer first
-ROD = {"from": [0.0, -1.2, 1.0], "to": [0.0, 1.2, 1.0], "diameter_mm": 35.0}  # until a setup says where the rod is
 FIRST_SEQ = "fold_sequence.csv"  # picked when the window opens: it plays on the bare chain
 
 
 def spinbox(parent, var, lo, hi, step, width=6, **kw):
     return ttk.Spinbox(parent, from_=lo, to=hi, increment=step, textvariable=var, width=width, **kw)
-
-
-class EndBox:
-    """One end effector's controls: its type, then that type's settings and, while running, its buttons."""
-
-    def __init__(self, panel, parent, key, title):
-        self.panel, self.key = panel, key
-        self.type, self.start, self.facing = tk.StringVar(value="none"), tk.StringVar(value=STARTS[0]), tk.StringVar(value="up")
-        self.at, self.along, self.roll = [tk.DoubleVar() for _ in range(3)], tk.DoubleVar(value=0.3), tk.DoubleVar()
-        self.settings = {k: tk.DoubleVar(value=EE_DEFAULTS[k]) for k in ("pull_N", "cup_mm", "friction", "thrust_N")}
-        self.jets = [tk.BooleanVar() for _ in range(5)]
-        f = ttk.Frame(parent)
-        f.pack(fill="x", pady=(0, 6))
-        self.rows = {}
-
-        def row(name, r):
-            self.rows[name] = ttk.Frame(f)
-            self.rows[name].grid(row=r, column=0, sticky="w", padx=(12 if r else 0, 0))
-            return self.rows[name]
-
-        top = row("top", 0)
-        ttk.Label(top, text=title, width=22).pack(side="left")
-        ttk.Combobox(top, textvariable=self.type, values=EE_TYPES, state="readonly", width=9).pack(side="left")
-        self.grip = ttk.Frame(top)
-        for text, on in (("Hold", True), ("Let go", False)):
-            ttk.Button(self.grip, text=text, width=6, command=lambda on=on: panel.send("grip", end=self.name(), on=on)).pack(side="left")
-        self.nozzles = ttk.Frame(top)
-        ttk.Label(self.nozzles, text=" nozzles").pack(side="left")
-        for k, var in enumerate(self.jets):
-            ttk.Checkbutton(self.nozzles, text=f"n{k}", variable=var,
-                            command=lambda k=k: panel.send("nozzle", end=self.name(), n=k, on=self.jets[k].get())).pack(side="left")
-        place = row("place", 1)
-        ttk.Label(place, text="Starts").pack(side="left")
-        ttk.Combobox(place, textvariable=self.start, values=STARTS, state="readonly", width=11).pack(side="left", padx=4)
-        ttk.Label(place, text="facing").pack(side="left")
-        ttk.Combobox(place, textvariable=self.facing, values=list(FACINGS), state="readonly", width=4).pack(side="left", padx=4)
-        ttk.Label(place, text="roll°").pack(side="left")
-        spinbox(place, self.roll, -180, 180, 15, 5).pack(side="left", padx=4)
-        at = row("at", 2)
-        for axis, var in zip("xyz", self.at):
-            ttk.Label(at, text=f"{axis} m").pack(side="left")
-            spinbox(at, var, -5, 5, 0.1, 5).pack(side="left", padx=(2, 8))
-        ttk.Label(row("rod", 3), text="along the rod, m").pack(side="left")
-        spinbox(self.rows["rod"], self.along, -5, 5, 0.05, 5).pack(side="left", padx=4)
-        self.note = ttk.Label(row("note", 4), text="ee1 sets where the chain starts; this end holds what it lands on")
-        self.note.pack(side="left")
-        cup = row("cup", 5)
-        for label, k, lo, hi, step in (("pull N", "pull_N", 1, 200, 5), ("cup mm", "cup_mm", 10, 120, 5),
-                                       ("friction", "friction", 0, 2, 0.1)):
-            ttk.Label(cup, text=label).pack(side="left")
-            spinbox(cup, self.settings[k], lo, hi, step, 5).pack(side="left", padx=(2, 8))
-        ttk.Label(row("thrust", 6), text="thrust per nozzle, N").pack(side="left")
-        spinbox(self.rows["thrust"], self.settings["thrust_N"], 0, 5, 0.05, 5).pack(side="left", padx=4)
-        for var in (self.type, self.start):
-            var.trace_add("write", lambda *a: panel.show_ends())
-
-    def name(self):
-        return "ee1" if self.key == "ee1" else f"ee{int(self.panel.modules.get())}"
-
-    def placed(self):
-        return self.type.get() in ("anchor", "suction") and self.start.get() != STARTS[0]
-
-    def show(self, other_placed=False):
-        """Show only what this type has; grey out the placement if the other end (ee1) sets where the chain starts."""
-        kind, start = self.type.get(), self.start.get()
-        grips, ignored = kind in ("anchor", "suction"), other_placed and self.key == "ee_n"
-        self.grip.pack(side="left", padx=(8, 0)) if grips else self.grip.pack_forget()
-        self.nozzles.pack(side="left", padx=(8, 0)) if kind == "thruster" else self.nozzles.pack_forget()
-        for name, on in (("place", grips and not ignored), ("at", grips and not ignored and start == STARTS[1]),
-                         ("rod", grips and not ignored and start == STARTS[2]), ("note", grips and ignored),
-                         ("cup", kind == "suction"), ("thrust", kind == "thruster")):
-            self.rows[name].grid() if on else self.rows[name].grid_remove()
-
-    def get(self, base):
-        """This end's entry for a setup: `base` (what was loaded) with the fields laid over it."""
-        e = {**copy.deepcopy(base), "type": self.type.get(), **{k: float(v.get()) for k, v in self.settings.items()}}
-        if self.type.get() in ("anchor", "suction"):
-            where = {"at": [float(v.get()) for v in self.at]} if self.start.get() == STARTS[1] else \
-                    {"rod_m": float(self.along.get())} if self.start.get() == STARTS[2] else {}
-            e["attach"] = {**where, "facing": self.facing.get(), "roll_deg": float(self.roll.get())} if where else {}
-        return e
-
-    def set(self, e):
-        self.type.set(e["type"])
-        for k, v in self.settings.items():
-            v.set(e[k])
-        a = e["attach"]
-        self.start.set(STARTS[1] if "at" in a else STARTS[2] if "rod_m" in a else STARTS[0])
-        if "at" in a:
-            for var, x in zip(self.at, a["at"]):
-                var.set(x)
-        if "rod_m" in a:
-            self.along.set(a["rod_m"])
-        self.facing.set(a.get("facing", "up"))
-        self.roll.set(a.get("roll_deg", 0.0))
-        for var in self.jets:
-            var.set(False)
 
 
 class Panel:
@@ -140,14 +40,12 @@ class Panel:
         self.loaded_flight = False  # the open viewer has the flight box: Play flies the parabola
         self.manual = False  # a parabola started by hand is flying: Play plays the sequence now (poll keeps this up to date)
 
-        self.preset, self.modules, self.slip = tk.StringVar(value="original14"), tk.IntVar(value=N_MODULES), tk.BooleanVar()
         self.seq, self.move, self.hold = tk.StringVar(), tk.DoubleVar(value=3.0), tk.DoubleVar(value=1.0)
         self.speed, self.playback = tk.DoubleVar(value=1.0), tk.DoubleVar(value=1.0)
         self.countdown = tk.IntVar(value=COUNTDOWN_S)  # not saved in setups: it stays put while you switch setups
-        self.gravity, self.g = tk.BooleanVar(), tk.DoubleVar(value=9.81)
         self.logging, self.status = tk.BooleanVar(), tk.StringVar(value="starting the viewer...")
         self.spin_rate, self.spin_axis = tk.DoubleVar(value=20.0), tk.StringVar(value=SPIN_AXES[0])
-        self.air, self.rod, self.rod_mm = tk.BooleanVar(), tk.BooleanVar(), tk.DoubleVar(value=35.0)
+        self.air = tk.BooleanVar()
         self.box_on, self.box_m = tk.BooleanVar(), [tk.DoubleVar(value=x) for x in FLIGHT_DEFAULTS["box_m"]]
         self.strings_text, self.jitter = tk.StringVar(value=" ".join(map(str, default_strings(N_MODULES)))), tk.BooleanVar(value=True)
         self.release, self.start = tk.DoubleVar(value=FLIGHT_DEFAULTS["release_s"]), tk.DoubleVar(value=FLIGHT_DEFAULTS["start_s"])
@@ -164,7 +62,6 @@ class Panel:
 
         self.section_setup(left)
         self.section_model(left)
-        self.section_ends(left)
         self.section_sequence(left)
         self.section_world(left)
         self.section_spin(right)
@@ -195,25 +92,10 @@ class Panel:
         self.about.set("Pick a setup and click Load (it fills everything below), then Play.")
 
     def section_model(self, side):
-        """Model: the preset, the number of modules, the slip ring, air drag and the rod."""
+        """Model: air drag, and the Rebuild button, which applies it."""
         f = self.frame("Model", side)
-        ttk.Label(f, text="Preset").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(f, textvariable=self.preset, values=list(PRESETS), state="readonly", width=12).grid(row=0, column=1)
-        ttk.Label(f, text="Modules").grid(row=0, column=2, padx=(8, 0))
-        spinbox(f, self.modules, 2, 40, 1, 4).grid(row=0, column=3)
-        ttk.Checkbutton(f, text="Slip ring", variable=self.slip).grid(row=0, column=4, padx=8, sticky="w")
-        ttk.Checkbutton(f, text="Air drag (cabin air)", variable=self.air).grid(row=1, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(f, text="Rod to grab (where: in the setup), Ø mm", variable=self.rod).grid(row=2, column=0, columnspan=4, sticky="w")
-        spinbox(f, self.rod_mm, 10, 100, 5, 4).grid(row=2, column=4, sticky="w")
-        f.columnconfigure(4, weight=1)
-
-    def section_ends(self, side):
-        """End effectors: one row per end, then the Rebuild button, which applies them and Model."""
-        f = self.frame("End effectors (a module on each end)", side)
-        self.ends = [EndBox(self, f, "ee1", "Past m1 (twist servo)"), EndBox(self, f, "ee_n", "Past the last module")]
-        self.show_ends()
-        ttk.Button(side, text="Rebuild + open viewer  (applies Model and End effectors)",
-                   command=self.open_viewer).pack(fill="x", padx=8, pady=(0, 4))
+        ttk.Checkbutton(f, text="Air drag (cabin air)", variable=self.air).grid(row=0, column=0, sticky="w")
+        ttk.Button(side, text="Rebuild + open viewer  (applies Model)", command=self.open_viewer).pack(fill="x", padx=8, pady=(0, 4))
 
     def section_sequence(self, side):
         """Fold sequence: the CSV, its timing, Play / Pause / Resume / Restart / Stop, and the countdown."""
@@ -247,12 +129,8 @@ class Panel:
                           "simulation faster than real time.", wraplength=430, foreground="gray40").grid(row=5, column=0, columnspan=5, sticky="w")
 
     def section_world(self, side):
-        """World: gravity, Straighten, Reset pose and Pause physics."""
+        """World: Reset pose and Pause physics."""
         f = self.frame("World", side)
-        ttk.Checkbutton(f, text="Gravity", variable=self.gravity, command=self.send_gravity).grid(row=0, column=0)
-        spinbox(f, self.g, 0, 30, 0.5, 5, command=self.send_gravity).grid(row=0, column=1)
-        ttk.Label(f, text="m/s²  ").grid(row=0, column=2)
-        ttk.Button(f, text="Straighten", command=lambda: self.send("straighten")).grid(row=0, column=3)
         ttk.Button(f, text="Reset pose", command=self.reset_pose).grid(row=0, column=4, sticky="w")
         self.physics_btn = ttk.Button(f, text="⏸  Pause physics", command=lambda: self.send("physics", run=not self.sim_running))
         self.physics_btn.grid(row=1, column=0, columnspan=5, sticky="we", pady=(6, 0))
@@ -343,12 +221,7 @@ class Panel:
             return
         used = setup_file.users(path)
         self.seq_about.set("\n".join(x for x in (setup_file.about(path), f"Used by setups: {', '.join(used)} (Load one for "
-                                                  "its world and end effectors)" if used else "No setup uses it.") if x))
-
-    def show_ends(self):
-        if hasattr(self, "ends"):
-            for box in self.ends:
-                box.show(other_placed=self.ends[0].placed())
+                                                  "its flight)" if used else "No setup uses it.") if x))
 
     def axis(self):
         """The Spin box's axis, as the viewer takes it: the letter before ")" in the choice (x, y or z)."""
@@ -367,10 +240,7 @@ class Panel:
         s, seq, spin = copy.deepcopy(self.loaded), self.seq.get(), self.spin_vector()
         s.update(sequence=os.path.join(SEQ_DIR, seq) if seq else "", move_s=float(self.move.get()),
                  hold_s=float(self.hold.get()), speed=float(self.speed.get()), playback=float(self.playback.get()),
-                 gravity_m_s2=float(self.g.get()) if self.gravity.get() else 0.0, spin_deg_s=spin, air=self.air.get(),
-                 preset=self.preset.get(), modules=int(self.modules.get()), slip_ring=self.slip.get(),
-                 rod={**(s["rod"] or ROD), "diameter_mm": float(self.rod_mm.get())} if self.rod.get() else {},
-                 ee1=self.ends[0].get(s["ee1"]), ee_n=self.ends[1].get(s["ee_n"]),
+                 spin_deg_s=spin, air=self.air.get(),
                  flight={**FLIGHT_DEFAULTS, **s["flight"], **self.flight_fields()} if self.box_on.get() else {})
         return s
 
@@ -395,23 +265,16 @@ class Panel:
             self.about.set(f"Can't load it: {e}")
             return False
         self.loaded = s
-        self.preset.set(s["preset"]), self.modules.set(s["modules"]), self.slip.set(s["slip_ring"])
-        self.air.set(s["air"]), self.rod.set(bool(s["rod"])), self.box_on.set(bool(s["flight"]))
-        f = {**FLIGHT_DEFAULTS, "strings": default_strings(s["modules"]), **s["flight"]}
+        self.air.set(s["air"]), self.box_on.set(bool(s["flight"]))
+        f = {**FLIGHT_DEFAULTS, "strings": default_strings(N_MODULES), **s["flight"]}
         for var, x in zip(self.box_m, f["box_m"]):
             var.set(x)
-        self.strings_text.set(" ".join(map(str, f["strings"] or default_strings(s["modules"])))), self.jitter.set(f["jitter"])
+        self.strings_text.set(" ".join(map(str, f["strings"] or default_strings(N_MODULES)))), self.jitter.set(f["jitter"])
         self.on_net.set(f["on_net"])
         self.release.set(f["release_s"]), self.start.set(f["start_s"]), self.hyper.set(f["hyper_s"])
-        if s["rod"]:
-            self.rod_mm.set(s["rod"]["diameter_mm"])
-        self.ends[0].set(s["ee1"]), self.ends[1].set(s["ee_n"])
         seq = s["sequence"]
         self.seq.set(os.path.basename(seq) if os.path.dirname(seq) == SEQ_DIR else seq)
         self.move.set(s["move_s"]), self.hold.set(s["hold_s"]), self.speed.set(s["speed"]), self.playback.set(s["playback"])
-        self.gravity.set(s["gravity_m_s2"] > 0)
-        if s["gravity_m_s2"] > 0:
-            self.g.set(s["gravity_m_s2"])
         rate, axis, warning = setup_file.single_axis_spin(s["spin_deg_s"])
         self.spin_at_play.set(rate != 0)
         if rate:
@@ -531,9 +394,6 @@ class Panel:
             self.send("playback", value=float(self.playback.get()))
         except tk.TclError:  # the box is being typed into
             pass
-
-    def send_gravity(self):
-        self.send("gravity", g=self.g.get() if self.gravity.get() else 0.0)
 
     def poll(self):
         """Every 100 ms: accept the viewer's connection, read its readouts, notice if it was closed."""

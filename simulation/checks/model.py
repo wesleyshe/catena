@@ -21,11 +21,10 @@ def check_compile():
     check(ok, f"meshes/ match the current CAD ({cad}, sha256 {cur[:8]})" if ok else
           f"meshes/ came from {made[0]} ({made[1][:8]}), not the current {cad} ({cur[:8]}): run export_meshes.py")
     print(f"  info  masses, sizes, ranges and servo for original14 come from {os.path.relpath(SPEC_FILE, HERE)}")
-    for preset in PRESETS:
-        for slip in (False, True):
-            m, _ = load(preset, slip_ring=slip)
-            check(m.nu == 22 and m.njnt == 23, f"{preset}{' --slip-ring' if slip else ''}: {m.nbody - 1} bodies, "
-                  f"{m.njnt - 1} hinges, {m.nu} actuators, {sum(m.body_mass):.3f} kg")
+    for flight in (None, {"box_m": [2.0, 1.3, 1.9], "strings": []}):
+        m, _ = load(flight=flight)
+        check(m.nu == 22 and m.njnt == 23 + bool(flight), f"{'in the flight box' if flight else 'floating'}: {m.nbody - 1} "
+              f"bodies, {m.njnt - 1} hinges, {m.nu} actuators, {sum(m.body_mass):.3f} kg")
 
 
 def check_axes():

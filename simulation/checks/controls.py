@@ -1,4 +1,4 @@
-"""Sections 14 and 16: the countdown before a take, and the setup files (and what the control window may import)."""
+"""Sections 8 and 10: the countdown before a take, and the setup files (and what the control window may import)."""
 import ast
 import glob
 import os
@@ -13,7 +13,7 @@ from checks.common import CHECK_SETUPS, FOLD_SEQ, HERE, check, load
 
 
 def check_countdown():
-    print("14. the countdown before a take: Play's commands wait for it, Stop calls it off")
+    print("8. the countdown before a take: Play's commands wait for it, Stop calls it off")
     take = [{"cmd": "reset"}, {"cmd": "countdown", "s": 5}, {"cmd": "spin", "rate": 10}, {"cmd": "play"}]
     c = Commands()
     first, held, then = c.ready(take, 100.0), c.ready([], 104.9), c.ready([], 105.0)
@@ -33,7 +33,7 @@ def check_countdown():
 
 
 def check_setup_files():
-    print("16. setup files: what they refuse, Save as then Load, every setup and sequence; the window's imports")
+    print("10. setup files: what they refuse, Save as then Load, every setup and sequence; the window's imports")
     with tempfile.TemporaryDirectory() as tmp:  # a sequence for the setups below to name
         seq = os.path.join(tmp, "twist.csv")
         with open(seq, "w") as f:
@@ -50,32 +50,25 @@ def check_setup_files():
             return False
         check(refused('sequence = "fold_sequence.csv"\ngraviy = 9.81\n', "graviy", "bad.toml")
               and refused('sequence = "nowhere.csv"\n', "nowhere.csv")
-              and refused('modules = 6\n[ee12]\ntype = "anchor"\n', "[ee6]")
-              and refused('[ee1]\ntype = "hook"\n', "hook")
               and refused('speed = 0\n', "speed") and refused('move_s = 0\n', "move_s") and refused('hold_s = -1\n', "hold_s")
-              and refused('[ee1]\ntype = "anchor"\nthrust_N = 1\n', "thrust_N") and refused('ee1 = "anchor"\n', "table")
-              and refused('[ee1]\ntype = "anchor"\nattach = { rod_m = 0.3 }\n', "[rod]") and refused('speed = \n', "bad.toml")
-              and refused('sequence = "."\n', "sequences"),
-              "setup files: a misspelt key, a missing sequence, the wrong far-end table, an unknown type, timings that "
-              "can't play, settings for another type, an attach without its rod and bad TOML are refused, naming the problem")
+              and refused('speed = \n', "bad.toml") and refused('sequence = "."\n', "sequences"),
+              "setup files: a misspelt key, a missing sequence, timings that can't play and bad TOML are refused, naming the problem")
+        gone = ('preset = "feetech85"\n', 'modules = 6\n', 'slip_ring = true\n', 'gravity_m_s2 = 9.81\n',
+                '[ee1]\ntype = "anchor"\n', '[ee12]\ntype = "thruster"\n', '[rod]\ndiameter_mm = 35.0\n')
+        missed = [g.split()[0] for g in gone if not refused(g, "removed in the flight revamp")]
+        check(not missed, "setup files from before the flight revamp: preset, modules, slip ring, gravity, end effectors "
+              "and the rod are refused, saying they were removed" + (f" (not refused: {', '.join(missed)})" if missed else ""))
         path = os.path.join(tmp, "round.toml")
-        rod = {"from": [0.0, -1.0, 1.0], "to": [0.0, 1.0, 1.0], "diameter_mm": 35.0}
-        mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], modules=8, rod=rod,
-                              flight={**setup_file.FLIGHT_DEFAULTS, "strings": [1, 8], "jitter": False},
-                              ee1=setup_file.end("anchor", attach={"at": [0.0, -0.9, 1.8], "facing": "+y", "roll_deg": 90.0}),
-                              ee_n=setup_file.end("thruster", thrust_N=0.2))
+        mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True,
+                              flight={**setup_file.FLIGHT_DEFAULTS, "strings": [1, 8], "jitter": False})
         setup_file.save(path, mine, "a round trip")
         same = setup_file.load(path) == mine and setup_file.about(path) == "a round trip"
-        theirs = setup_file.new(sequence=seq, rod=rod, ee1=setup_file.end("suction", pull_N=15.0,
-                                                                          attach={"rod_m": 0.4, "facing": "up", "roll_deg": 0.0}))
-        setup_file.save(path, theirs)
-        same = same and setup_file.load(path) == theirs
         ours = setup_file.new(sequence=os.path.join(HERE, "..", "sequences", "fold_sequence.csv"))
         setup_file.save(path, ours)
         written = open(path).read()
         same = same and setup_file.load(path)["sequence"] == FOLD_SEQ and written.startswith('sequence = "fold_sequence.csv"')
-        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: placements, rod, settings "
-              "per type, and sequences in sequences/ or elsewhere; a file holds only sequence, timing and what isn't default")
+        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: timing, spin, air, the flight, "
+              "and sequences in sequences/ or elsewhere; a file holds only sequence, timing and what isn't default")
 
     one = setup_file.single_axis_spin
     two = one([0, 2, 0.5])
@@ -103,7 +96,7 @@ def check_setup_files():
     ramps = Parabola.UP_S + Parabola.DOWN_S
     check(setup_file.RAMPS_S == ramps, f"the shortest 1.8 g phase a setup may ask for ({setup_file.RAMPS_S:g} s) is the "
           f"parabola's two ramps ({Parabola.UP_S:g} + {Parabola.DOWN_S:g} s)")
-    side, bad = ("panel", "setup_file", "make_chain", "make_ends", "make_box", "spec", "viewer_link"), []  # the control window and what it imports
+    side, bad = ("panel", "setup_file", "make_chain", "make_box", "spec", "viewer_link"), []  # the control window and what it imports
     for name in side:
         for n in ast.walk(ast.parse(open(os.path.join(HERE, name + ".py")).read())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []

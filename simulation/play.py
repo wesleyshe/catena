@@ -5,7 +5,6 @@
   .venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless    no viewer, run and log only
   .venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   a whole run from a setup file (setups/); one with
       [flight] flies a whole parabola: held by strings through the 1.8 g pull-up, let go at zero g, onto the net
-  mjpython play.py --gravity 9.81                   start with Earth gravity: the chain drops onto the floor
   .venv/bin/python play.py --seq ../sequences/reorient_loop.csv --headless --speed 4 --spin 0 0 1 --air
       flight-like: the sequence 4x faster (to fit a parabola), let go with 1 deg/s of spin, cabin air
 The control window (panel.py, or double-click 'Chain Sim.command') starts this with --panel and sends it commands.
@@ -36,7 +35,6 @@ if __name__ == "__main__":
     ap.add_argument("--hold", type=float, default=1.0, help="seconds to hold each row")
     ap.add_argument("--log", default=os.path.join(HERE, "logs", "run_log.csv"), help='log file; "" for no log')
     ap.add_argument("--headless", action="store_true", help="no viewer; needs --seq")
-    ap.add_argument("--gravity", type=float, help="m/s^2 downward, overriding the model (Earth: 9.81)")
     ap.add_argument("--speed", type=float, default=1.0, help="play the sequence this many times faster (e.g. 4)")
     ap.add_argument("--playback", type=float, default=1.0,
                     help="viewer: show the simulation this many times faster than real time; the physics doesn't change")
@@ -51,7 +49,7 @@ if __name__ == "__main__":
     except (OSError, ValueError) as e:  # say what's wrong with the file, without a traceback
         raise SystemExit(f"can't use that setup: {e}")
     if setup:  # the setup's values become the defaults, so flags on the command line still win
-        ap.set_defaults(move=setup["move_s"], hold=setup["hold_s"], speed=setup["speed"], gravity=setup["gravity_m_s2"],
+        ap.set_defaults(move=setup["move_s"], hold=setup["hold_s"], speed=setup["speed"],
                         air=setup["air"], playback=setup["playback"])
         if not a.panel:  # from the control window, the sequence (and its spin) waits for Play
             ap.set_defaults(seq=setup["sequence"] or None, spin=setup["spin_deg_s"] if any(setup["spin_deg_s"]) else None)
@@ -62,8 +60,6 @@ if __name__ == "__main__":
     else:  # always the current hardware spec, never a stale chain.xml
         opts = {**setup_file.build_args(setup), "air": a.air} if setup else dict(air=a.air)
         model = load_model(**opts)
-    if a.gravity is not None:
-        model.opt.gravity[:] = (0, 0, -a.gravity)
     session = Session(model, mujoco.MjData(model), a.log or None, setup if setup and not a.model else None)
     session.speed, session.playback = a.speed, a.playback
     fly = bool(a.headless and setup and setup["flight"] and not a.model)  # a flight setup flies its parabola

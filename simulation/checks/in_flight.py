@@ -1,4 +1,4 @@
-"""Sections 7 and 15: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
+"""Sections 6 and 9: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
 import contextlib
 import io
 import math
@@ -17,7 +17,7 @@ from checks.common import CHECK_SETUPS, check, load, HERE
 
 
 def check_flight():
-    print("7. flight options: IMU output, weighed modules, air drag, the flight box")
+    print("6. flight options: IMU output, weighed modules, air drag, the flight box")
     m, d = load()
     s = Session(m, d)
     s.spin(10, "x")
@@ -26,11 +26,12 @@ def check_flight():
     rate = math.degrees(np.linalg.norm(d.sensor("imu_gyro").data))
     check(abs(rate - 10) < 0.05 and abs(s.imu_turn() - 20) < 0.2,
           f"IMU: spinning at 10 deg/s for 2 s, its gyro reads {rate:.2f} deg/s and it has turned {s.imu_turn():.2f} deg")
-    PRESETS["weighed"] = {**PRESETS["original14"], "module_masses": [0.25] * 12}  # borrowed for this check only
+    saved = PRESETS["original14"]["module_masses"]
+    PRESETS["original14"]["module_masses"] = [0.25] * 12  # borrowed for this check only
     try:
-        m, _ = load("weighed")
+        m, _ = load()
     finally:
-        del PRESETS["weighed"]
+        PRESETS["original14"]["module_masses"] = saved
     check(abs(sum(m.body_mass) - 3.0) < 1e-9, f"12 weighed modules of 250 g make a {sum(m.body_mass):.3f} kg chain")
     after = []
     for air in (False, True):
@@ -57,7 +58,7 @@ def check_flight():
 
 
 def check_flight_parabola():
-    print("15. a parabola in the flight box (8.5 cm modules, checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
+    print("9. a parabola in the flight box (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
     setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
     m, d = load(**setup_file.build_args(setup))
     s = Session(m, d, None, setup)
@@ -97,28 +98,18 @@ def check_flight_parabola():
             if turned is None and s.keys is not None and s.seq_t >= s.duration():
                 turned = s.turned  # the turn as the sequence ends, before the pull-out
     check(turned is not None and s.landing is not None, f"with the jitter and the turn sequence, it flies and lands")
-    print(f"  info  ... and turns {turned:+.1f} deg about the box's vertical by the sequence's end (-31.2 in perfect zero g, "
+    print(f"  info  ... and turns {turned:+.1f} deg about the box's vertical by the sequence's end (-30.0 in perfect zero g, "
           f"let go at rest); {s.flight_result()}")
-    setup = setup_file.load(os.path.join(CHECK_SETUPS, "4a_walk.toml"))
-    m, d = load(**setup_file.build_args(setup))
-    s = Session(m, d, None, setup)
-    s.fly(setup["sequence"], setup["move_s"], setup["hold_s"], hyper_s=7, jitter=False)
-    with contextlib.redirect_stdout(io.StringIO()):
-        while s.keys is None or s.seq_t < s.duration() - 1e-9:
-            s.advance()
-    walked = -(s.box_com() - s.com0_box)[1]
-    check(walked > 0.6 and all(e.pops == 0 for e in s.ends.values()), f"checks/setups/4a_walk: standing on the deck through 1.8 g as "
-          f"the box pitches, then walking in zero g on the turning deck: {walked * 1000:.0f} mm, no cup popped")
     p = Play_parabola(7, False, 1, 0.38)
     check(abs(-p.at(p.t0 + 5)[1][2] - 0.38) < 1e-9 and abs(math.degrees(p.top) - math.degrees(math.atan(0.62))) < 1e-9,
           f"a Mars parabola holds 0.38 g and pitches over less: nose up {math.degrees(p.top):.1f} deg (zero g: "
           f"{FLIGHT['pitch_deg']} deg)")
-    m, d = load("feetech85")
+    m, d = load()
     s = Session(m, d)
     s.spin(-0.5, "x")
     s.play(os.path.join(os.path.dirname(HERE), "sequences", "reorient_loop.csv"), 1.0, 0.25)
     while s.seq_t < s.duration() - 1e-9:
         s.advance()
-    check(abs(s.turned + 23.1) < 0.5, f"why: a free chain let go spinning 0.5 deg/s about the across axis turns "
-          f"{s.turned:+.1f} deg, not -31.2 (folding turns that spin into roll about its length), and its IMU turns "
+    check(abs(s.turned + 25.7) < 0.5, f"why: a free chain let go spinning 0.5 deg/s about the across axis turns "
+          f"{s.turned:+.1f} deg, not -30.0 (folding turns that spin into roll about its length), and its IMU turns "
           f"{s.imu_turn():.0f} deg")

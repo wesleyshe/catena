@@ -136,7 +136,7 @@ class FlightBox:
         if self.strings:
             self.strings_on(False)
         if self.flight and not keep_g:
-            self.m.opt.gravity[:] = (0, 0, -self.setup["gravity_m_s2"])
+            self.m.opt.gravity[:] = 0
         self.fly_t, self.flown = None, False
 
     def flying(self):
@@ -147,13 +147,6 @@ class FlightBox:
         if self.cabin >= 0:  # the cabin's angle and rate, so what rests on it moves with it
             self.d.qpos[self.cabin_q] = theta
             self.d.qvel[self.cabin_v] = (self.parabola.pitch(self.fly_t + 0.005) - self.parabola.pitch(self.fly_t - 0.005)) / 0.01
-            c, turn = self.m.body_pos[self.cabin], np.zeros(4)
-            mujoco.mju_mat2Quat(turn, R.flatten())
-            for e in self.ends.values():  # clamped anchors turn with the box they're clamped to
-                if e.clamped:
-                    p, q = e.hold_box
-                    self.d.mocap_pos[e.mocap] = c + R @ p
-                    mujoco.mju_mulQuat(self.d.mocap_quat[e.mocap], turn, q)
         if self.released is None and T >= self.release_s:
             self.let_go()
         if self.pending and T >= self.start_s:
@@ -216,9 +209,8 @@ class FlightBox:
                 f"let go at T+{self.released:.1f} s spinning {self.release_spin:+.1f} deg/s with the plane, "
                 if self.released is not None else "never let go, ")
         touch = f"first touched the {self.touch[1]} at T+{self.touch[0]:.1f} s" if self.touch else "touched nothing in zero g"
-        held = [e.name for e in self.ends.values() if e.held]
         land = (f"landed on the net at {self.landing:.1f} m/s, sinking {self.dip * 1000:.0f} mm" if self.landing is not None
-                else f"still held by {', '.join(held)}" if held else "hasn't landed")
+                else "hasn't landed")
         return f"{free}nearest the box {max(0.0, self.gap_min) * 1000:.0f} mm, {touch}; {land}"
 
     def flight_readouts(self):
