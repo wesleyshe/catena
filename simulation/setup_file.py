@@ -19,20 +19,26 @@ All the keys:
   [engines]                        # the plasma engines at both ends (sequence columns ee1_n0, ee12_n0 fire them)
   thrust_N = 0.005                 # each one's push at full throttle (default: the spec's [engine] thrust_N)
 
-  [flight]                         # the box on the parabolic flight; a missing table means none. Every key optional:
-  box_m = [2.5, 1.3, 1.9]          # inside: along the chain (the cabin), across, height (default: the spec's box_mm)
-  strings = [1, 5, 8, 12]          # modules held still in the middle, each by a string up and one down (default:
-                                   # both ends and two in between; [] = none, it floats free in the box)
-  on_net = false                   # true: it starts lying on the net instead, no strings, and floats off at zero g
-  roll_deg = 0.0                   # the chain rolled about its length: 0 = pitch axes vertical, 90 = across the cabin,
-                                   # along the plane's pitch axis (so the plane's spin is about the folds' turn axis)
+  start_pose = [0.0, 30.0, ...]    # the shape the crew member holds it in: 24 angles (deg) in the sequence's column
+                                   # order (default: the sequence's first row; no sequence, straight)
+
+  [flight]                         # the parabola; every setup flies one (each key defaults to the spec's [flight]):
+  level_s = 3.0                    # level flight (1 g) before the pull-up and after the pull-out
+  pullup_s = 23.0                  # the pull-up at hyper_g, ramps included
+  zero_g_s = 22.0                  # zero g (or the level_g phase)
+  pullout_s = 23.0                 # the pull-out at hyper_g, ramps included
+  ramp_up_s = 3.0                  # 1 g <-> hyper_g
+  ramp_down_s = 4.0                # hyper_g <-> zero g
+  hyper_g = 1.8
+  pitch_deg = 45.0                 # the plane's nose-up as zero g begins (nose-down as it ends)
   level_g = 0.0                    # the parabola's g: 0, a Moon (0.16) or Mars (0.38) parabola, 1 (level flight)
-  release_s = 1.0                  # Play (and a headless run) flies the parabola: the strings let go this long after
-                                   # zero g begins
-  start_s = 1.5                    # ... and the sequence starts this long after
-  hyper_s = 23.0                   # each 1.8 g phase, ramps included (the spec's hypergravity_s); at least 7
   jitter = true                    # the leftover g in zero g (the spec's jitter_g), the same every take for one seed
   seed = 1
+  release_s = 0.0                  # the crew member lets go this long after zero g is reached
+  start_s = 0.5                    # ... and the sequence starts this long after
+  hands = [3, 9]                   # the two modules the crew member holds it by, in the middle of the bay
+  roll_deg = 0.0                   # the chain rolled about its length: 0 = pitch axes vertical, 90 = across the cabin,
+                                   # along the plane's pitch axis (so the plane's spin is about the folds' turn axis)
 
 play.py --setup FILE runs one; the control window's Setup box loads and saves them. Stdlib only, like panel.py.
 """
@@ -48,19 +54,21 @@ from make_chain import N_MODULES
 from spec import FLIGHT, REPO, SEQ_DIR, SETUP_DIR, SPEC  # sequences are at the repo root, shared with the robot software
 
 DEFAULTS = dict(sequence="", move_s=3.0, hold_s=1.0, speed=1.0, playback=1.0, spin_deg_s=[0.0, 0.0, 0.0], air=False,
-                engines={}, flight={})
+                start_pose=[], engines={}, flight={})
 TABLES = ("engines", "flight")
 ENGINE_DEFAULTS = dict(thrust_N=float(SPEC["engine"]["thrust_N"]))  # [engines]: each engine's push at full throttle
 REMOVED = ("preset", "modules", "slip_ring", "gravity_m_s2", "ee1", f"ee{N_MODULES}", "rod")  # 2026-11-29: every run a flight
-FLIGHT_DEFAULTS = dict(box_m=[x / 1000 for x in FLIGHT["box_mm"]], strings=None, on_net=False, roll_deg=0.0, level_g=0.0, release_s=1.0,
-                       start_s=1.5, hyper_s=float(FLIGHT["hypergravity_s"]), jitter=True, seed=1)  # strings None: default_strings
-RAMPS_S = 7.0  # the 1 -> 1.8 g and 1.8 -> 0 g ramps (flight.Parabola): a 1.8 g phase can't be shorter
+FLIGHT_DEFAULTS = dict(level_s=float(FLIGHT["level_s"]), pullup_s=float(FLIGHT["pullup_s"]), zero_g_s=float(FLIGHT["zero_g_s"]),
+                       pullout_s=float(FLIGHT["pullout_s"]), ramp_up_s=float(FLIGHT["ramp_up_s"]),
+                       ramp_down_s=float(FLIGHT["ramp_down_s"]), hyper_g=float(FLIGHT["hypergravity_g"]),
+                       pitch_deg=float(FLIGHT["pitch_deg"]), level_g=0.0, jitter=True, seed=1, release_s=0.0, start_s=0.5,
+                       hands=[3, 9], roll_deg=0.0)
 ALWAYS = ("sequence", "move_s", "hold_s")  # save() writes these; the other keys only where they differ from DEFAULTS
 
 
 def new(**changes):
-    """A fresh setup dict: DEFAULTS with these changes."""
-    return {**copy.deepcopy(DEFAULTS), **copy.deepcopy(changes)}
+    """A fresh setup dict: DEFAULTS (and the default flight) with these changes."""
+    return {**copy.deepcopy(DEFAULTS), "flight": copy.deepcopy(FLIGHT_DEFAULTS), **copy.deepcopy(changes)}
 
 
 def fits(val, default):
@@ -81,29 +89,22 @@ def value(name, key, val, default):
     return [float(x) for x in val] if isinstance(default, list) else type(default)(val)
 
 
-def default_strings(n):
-    """Which modules the strings hold if a setup doesn't say: both ends and two in between (1, 5, 8, 12 of 12)."""
-    return sorted({1, n // 3 + 1, n - n // 3, n})
-
-
 def read_flight(name, val, n):
+    """A setup's [flight], every key filled in from FLIGHT_DEFAULTS."""
     if not isinstance(val, dict) or set(val) - set(FLIGHT_DEFAULTS):
         raise ValueError(f"{name}: [flight] keys are {', '.join(FLIGHT_DEFAULTS)}")
     out = {}
     for key, default in FLIGHT_DEFAULTS.items():
-        if key == "strings":
-            got = val.get("strings", default_strings(n))
-            if not (isinstance(got, list) and all(isinstance(i, int) and not isinstance(i, bool) and 1 <= i <= n for i in got)
-                    and len(set(got)) == len(got)):
-                raise ValueError(f"{name}: [flight] strings = {got!r}: a list of different module numbers, 1 to {n}")
+        if key == "hands":
+            got = val.get("hands", default)
+            if not (isinstance(got, list) and len(got) == 2 and all(isinstance(i, int) and not isinstance(i, bool)
+                                                                    and 1 <= i < n for i in got) and got[0] != got[1]):
+                raise ValueError(f"{name}: [flight] hands = {got!r}: two different module numbers, 1 to {n - 1}")
             out[key] = sorted(got)
         else:
             out[key] = value(name, f"[flight] {key}", val.get(key, default), default)
-    if out["on_net"]:
-        out["strings"] = []  # lying on the net, nothing holds it
-    if min(out["box_m"]) <= 0 or out["release_s"] < 0 or out["start_s"] < 0 or out["hyper_s"] < RAMPS_S or not 0 <= out["level_g"] <= 1:
-        raise ValueError(f"{name}: [flight] needs box_m above 0, release_s and start_s 0 or more, hyper_s {RAMPS_S:g} or more, "
-                         "level_g 0 to 1")
+    if out["release_s"] < 0 or out["start_s"] < 0 or not 0 <= out["level_g"] <= 1:
+        raise ValueError(f"{name}: [flight] needs release_s and start_s 0 or more, level_g 0 to 1")
     return out
 
 
@@ -117,6 +118,7 @@ def load(path):
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{name}: {e}") from None
     setup, n = new(), N_MODULES
+    setup["flight"] = read_flight(name, {}, n)  # every setup flies the parabola; its [flight] changes what it says
     for key, val in raw.items():
         if key in REMOVED or (key.startswith("ee") and key[2:].isdigit()):
             raise ValueError(f"{name}: {key!r} was removed in the flight revamp (2026-11-29): every run is a flight with the "
@@ -129,6 +131,10 @@ def load(path):
             setup["engines"] = {k: value(name, f"[engines] {k}", v, ENGINE_DEFAULTS[k]) for k, v in val.items()}
             if setup["engines"].get("thrust_N", 0) < 0:
                 raise ValueError(f"{name}: [engines] thrust_N = {setup['engines']['thrust_N']:g}, it must be 0 or more")
+        elif key == "start_pose":
+            if not (isinstance(val, list) and len(val) == 2 * n and all(fits(x, 0.0) for x in val)):
+                raise ValueError(f"{name}: start_pose = {val!r}: {2 * n} angles in degrees, in the sequence's column order")
+            setup[key] = [float(x) for x in val]
         elif key in DEFAULTS and key not in TABLES:
             setup[key] = value(name, key, val, DEFAULTS[key])
         else:
@@ -181,25 +187,23 @@ def save(path, setup, about=""):
     lines = [f"# {' '.join(about.split())}"] if about.strip() else []
     lines += [f"{k} = {toml(seq if k == 'sequence' else setup[k])}" for k in DEFAULTS
               if k not in TABLES and (k in ALWAYS or setup[k] != DEFAULTS[k])]
-    for table in TABLES:
-        if setup[table]:
-            lines += ["", f"[{table}]"] + [f"{k} = {toml(v)}" for k, v in setup[table].items()]
+    for table, defaults in (("engines", ENGINE_DEFAULTS), ("flight", FLIGHT_DEFAULTS)):
+        changed = {k: x for k, x in setup[table].items() if x != defaults.get(k)}
+        if changed:
+            lines += ["", f"[{table}]"] + [f"{k} = {toml(x)}" for k, x in changed.items()]
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def summary(setup):
     """What's in a setup besides its moves, in one line: the flight and how it starts."""
-    parts = ["zero g, nothing around it" if not setup["flight"] else "a parabola"]
+    f = setup["flight"]
+    parts = [f"a {f['level_g']:g} g parabola" if f["level_g"] else "a parabola" +
+             f" (pull-up {f['pullup_s']:g} s, zero g {f['zero_g_s']:g} s, pull-out {f['pullout_s']:g} s)"]
+    parts.append(f"held by m{f['hands'][0]} and m{f['hands'][1]} in the middle of the bay"
+                 + (" in its start pose" if setup["start_pose"] else "") + f", let go at T+{f['release_s']:g} s")
     parts += ["air drag"] if setup["air"] else []
-    if setup["flight"]:
-        f = setup["flight"]
-        parts.append(f"in the flight box ({' x '.join(f'{x:g}' for x in f['box_m'])} m)" +
-                     (", lying on the net, no strings" if f["on_net"] else
-                      f", held by strings at {', '.join(f'm{i}' for i in f['strings'])} until T+{f['release_s']:g} s"
-                      if f["strings"] else ", no strings") +
-                     (f", rolled {f['roll_deg']:g} deg (pitch axes across the cabin at 90)" if f["roll_deg"] else "") +
-                     (f", a {f['level_g']:g} g parabola" if f["level_g"] else ""))
+    parts += [f"rolled {f['roll_deg']:g} deg (pitch axes across the cabin at 90)"] if f["roll_deg"] else []
     if any(setup["spin_deg_s"]):
         parts.append("spinning " + ", ".join(f"{r:g}°/s about {a}" for a, r in zip("xyz", setup["spin_deg_s"]) if r)
                      + " from Play")

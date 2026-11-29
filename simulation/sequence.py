@@ -27,6 +27,17 @@ def joint_servos(model):
     return int(np.sum(model.actuator_trntype == mujoco.mjtTrn.mjTRN_JOINT))
 
 
+def angles_row(angles, model):
+    """One row of 24 angles (deg, in the CSV's column order) as joint-servo targets (rad): a setup's start_pose."""
+    nj, q = joint_servos(model), np.zeros(joint_servos(model))
+    names = [f"m{i}_{j}" for i in range(1, modules(model) + 1) for j in ("yaw", "pitch")]
+    for name, val in zip(names, angles):
+        a = actuator(model, name)
+        if 0 <= a < nj:
+            q[a] = math.radians(val)
+    return q
+
+
 def read_sequence(path, model):
     """Keyframes from a CSV as joint-servo targets (rad). Columns are degrees in the order m1_yaw, m1_pitch, ...,
     mN_yaw, mN_pitch; an optional header row names them. mN_pitch has no servo, nor has m1_yaw without ee1: ignored.

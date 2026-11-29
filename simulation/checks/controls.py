@@ -60,7 +60,8 @@ def check_setup_files():
               "and the rod are refused, saying they were removed" + (f" (not refused: {', '.join(missed)})" if missed else ""))
         path = os.path.join(tmp, "round.toml")
         mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True, engines={"thrust_N": 0.02},
-                              flight={**setup_file.FLIGHT_DEFAULTS, "strings": [1, 8], "jitter": False})
+                              start_pose=[10.0] * 24,
+                              flight={**setup_file.FLIGHT_DEFAULTS, "hands": [2, 10], "zero_g_s": 15.0, "jitter": False})
         m_eng, _ = load(**setup_file.build_args(mine))
         same_thrust = abs(m_eng.actuator("ee12_n0").gainprm[0] - 0.02) < 1e-12
         setup_file.save(path, mine, "a round trip")
@@ -95,9 +96,6 @@ def check_setup_files():
     check(not silent, f"all {len(csvs)} sequences say what they do in their first line"
           + (f"; no first line: {', '.join(silent)}" if silent else ""))
 
-    ramps = Parabola.UP_S + Parabola.DOWN_S
-    check(setup_file.RAMPS_S == ramps, f"the shortest 1.8 g phase a setup may ask for ({setup_file.RAMPS_S:g} s) is the "
-          f"parabola's two ramps ({Parabola.UP_S:g} + {Parabola.DOWN_S:g} s)")
     side, bad = ("panel", "setup_file", "make_chain", "make_ends", "make_bay", "spec", "viewer_link"), []  # the control window and what it imports
     for name in side:
         for n in ast.walk(ast.parse(open(os.path.join(HERE, name + ".py")).read())):

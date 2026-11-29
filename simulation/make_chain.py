@@ -47,6 +47,9 @@ PRESETS = {
 
 PITCH_RANGE = SPEC["joints"]["pitch_range_deg"]  # deg, from the spec: the hub hits the end of the shell slot
 YAW_RANGE = SPEC["joints"]["yaw_range_deg"]      # deg, from the spec: servo range (no slip ring: cable twist limits it)
+HAND_SOLREF = "0.002 1"  # the crew member's hands (welds): stiff. MuJoCo scales a weld's stiffness by what it holds, and
+                         # one module's inertia is small, so the default (0.02) let the drooping ends twist the held
+                         # modules 90 mm out of place at 1.8 g (the old anchors' clamp needed the same)
 KP_SATURATE = 10        # deg of position error at which the actuator reaches stall torque
 SERVO_LAG = 0.005       # s, first-order lag on servo targets; smooths 10 ms command steps so RK4 stays accurate
 GEAR_FRICTION = 0.07    # Coulomb friction in every joint, as a fraction of stall torque (plastic gearbox, estimate)
@@ -76,8 +79,8 @@ def build(air=False, flight=None, thrust_N=None):
     span = ((n - 1) * p["pitch"] - make_ends.BOTTOM[0] + make_ends.TOP[1]) / p["pitch"]  # engine tip to tip, in pitches
     height = span * p["pitch"] / 2 + 2 * R_SHELL * s  # float height: clear of where a floor would be
     start_y = -(n - 1) * p["pitch"] / 2      # m1 along world y: the 12 modules centred on y = 0
-    if flight:
-        height, start_y = make_bay.HOLD[2], -5 * p["pitch"]  # in the bay: m3 and m9 either side of where it's held
+    if flight:  # in the bay: the two held modules either side of where it's held
+        height, start_y = make_bay.HOLD[2], -(sum(flight.get("hands", (3, 9))) / 2 - 1) * p["pitch"]
     roll = math.radians(CHAIN_ROLL + (flight.get("roll_deg", 0.0) if flight else 0.0))  # in the box it can roll
     weighed = p.get("module_masses") or []
     if weighed and len(weighed) != n - 1:
@@ -123,7 +126,7 @@ def build(air=False, flight=None, thrust_N=None):
     ET.SubElement(world, "light", directional="true", pos="0 0 3", dir="0 0 -1", diffuse="0.5 0.5 0.5")
     rolling = ROLLING_RESISTANCE * R_SHELL * s  # the floor's and the net's rolling friction
     if flight:  # the cabin joins the world after the chain, so m1 stays body 1
-        cabin = make_bay.cabin(rolling)
+        cabin = make_bay.cabin(rolling, hands=[(0.0, start_y + (k - 1) * p["pitch"]) for k in flight.get("hands", (3, 9))])
     imu = min(SPEC["imu"]["module"], n)
     parent = world
     yaw_limits = dict(range=v(-math.radians(YAW_RANGE), math.radians(YAW_RANGE)))
@@ -167,6 +170,11 @@ def build(air=False, flight=None, thrust_N=None):
             if j != f"m{n}_pitch":
                 ET.SubElement(act, "position", name=j, joint=j, ctrlrange=v(-math.radians(lim), math.radians(lim)))
     make_ends.actuators(act, thrust_N)
+
+    if flight:  # the crew member's hands: a weld from each held module to the cabin (flight.py sets and frees them)
+        eq = ET.SubElement(root, "equality")
+        for k in flight.get("hands", (3, 9)):
+            ET.SubElement(eq, "weld", name=f"hand_m{k}", body1=f"m{k}", body2="cabin", solref=HAND_SOLREF)
 
     contact = ET.SubElement(root, "contact")   # neighbours stay one pitch apart, never touch: skip them
     for i in range(1, n):

@@ -1,5 +1,6 @@
 """Sections 6 and 10: the flight options (IMU, weighed modules, air drag, the box) and a parabola in the flight box."""
 import contextlib
+import copy
 import io
 import math
 import os
@@ -8,7 +9,7 @@ import mujoco
 import numpy as np
 
 import setup_file
-from flight import Parabola as Play_parabola
+from flight import Parabola
 import make_bay
 from make_chain import PRESETS
 from sequence import LOG_DT
@@ -50,6 +51,7 @@ def check_flight():
     m, d = load(flight=flight)
     s, hit = Session(m, d), None
     start = d.ncon
+    s.hands_on(False)  # nothing holding it
     m.opt.gravity[:] = (0, 0, -0.0981)
     while hit is None and d.time < 8:
         s.advance()
@@ -93,21 +95,90 @@ def fire_at(target, speed):
     return past, 2 * (w @ np.abs(g["face"]))
 
 
-def check_flight_parabola():
-    print("10. a parabola in the bay (checks/setups/1a_turn.toml, 1.8 g phases shortened to 7 s)")
-    setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
+def flown(setup, until=None, watch=None):
+    """Fly the setup's parabola headless; watch(s, phase, T) after each step. Stops at the end, or at T >= until."""
     m, d = load(**setup_file.build_args(setup))
     s = Session(m, d, None, setup)
-    s.fly(setup["sequence"], setup["move_s"], setup["hold_s"], hyper_s=7)
+    s.fly(setup["sequence"], setup["move_s"], setup["hold_s"])
     with contextlib.redirect_stdout(io.StringIO()):
         while s.fly_t is not None:
+            phase, g, T, theta = s.parabola.at(s.fly_t)
             s.advance()
-    check(s.landing is not None, f"the turn setup flies the whole parabola in the bay and lands: {s.flight_result()}")
-    print("  info  hold and release: Task 5")
-    p = Play_parabola(7, False, 1, 0.38)
+            if watch:
+                watch(s, phase, T)
+            if until is not None and T >= until:
+                break
+    return s
+
+
+def check_flight_parabola():
+    print("10. a parabola in the bay (checks/setups/1a_turn.toml, pull-up and pull-out shortened to 7 s, no jitter)")
+    setup = setup_file.load(os.path.join(CHECK_SETUPS, "1a_turn.toml"))
+    setup["flight"].update(pullup_s=7.0, pullout_s=7.0, jitter=False)
+    seen = dict(held=0.0, force=0.0, top=0.0, plane=None, after=None, limp=0.0, out=False, start=None, droop=0.0)
+    held = lambda s: [s.box_frame().T @ (s.d.xpos[s.m.eq_obj1id[e]] - s.d.xpos[s.cabin]) for e in s.hands]
+
+    def watch(s, phase, T):
+        if seen["start"] is None:
+            seen["start"] = held(s)
+        if T < 0:  # held, as the plane pitches up
+            seen["held"] = max(seen["held"], max(np.linalg.norm(a - b) for a, b in zip(held(s), seen["start"])))
+            q = np.array([s.d.qpos[s.m.jnt_qposadr[s.m.actuator_trnid[a, 0]]] for a in range(s.nj)])
+            seen["droop"] = max(seen["droop"], math.degrees(float(np.abs(q - s.row0).max())))
+            seen["top"] = max(seen["top"], s.parabola.pitch(s.fly_t))
+            if phase == "pull-up":
+                seen["force"] = max(seen["force"], s.hand_force())
+        if seen["plane"] is None and s.released is not None:
+            seen["plane"] = math.degrees(s.parabola.pitch(s.fly_t) - s.parabola.pitch(s.fly_t - LOG_DT)) / LOG_DT
+            seen["carried"] = np.cross((math.radians(seen["plane"]), 0, 0), s.d.subtree_com[1] - s.d.xpos[s.cabin])
+        if seen["after"] is None and s.released is not None and T >= s.flight["release_s"] + 2:
+            seen["after"] = np.linalg.norm(s.d.sensor("com_vel").data - seen["carried"])
+        if phase == "pull-out":
+            seen["out"] = True
+            seen["limp"] = max(seen["limp"], float(np.abs(s.d.actuator_force[:s.nj]).max()))
+    s = flown(setup, watch=watch)
+    check(seen["held"] < 0.005 and seen["force"] > 0.1,
+          f"held by the crew member's hands (m{' and m'.join(map(str, setup['flight']['hands']))}) through 1 g and 1.8 g as "
+          f"the plane pitches up to {math.degrees(seen['top']):.0f} deg: the held modules stay within "
+          f"{seen['held'] * 1000:.1f} mm of their place in the cabin, the hands pulling up to {seen['force']:.2f} N")
+    print(f"  info  ... and the servos keep the start shape to within {seen['droop']:.1f} deg at 1.8 g (the ends carry the engines)")
+    check(s.released is not None and abs(s.released - setup["flight"]["release_s"]) <= LOG_DT + 1e-9 and abs(s.release_spin - seen["plane"]) < 0.3
+          and seen["after"] < 0.001,
+          f"let go as zero g is reached (T+{s.released:.2f} s): it leaves turning with the plane ({s.release_spin:+.2f} deg/s, "
+          f"the plane {seen['plane']:+.2f}) and moving with the cabin where it was held: 2 s later {seen['after'] * 1000:.2f} mm/s off that")
+    check(seen["out"] and seen["limp"] == 0.0, f"limp in the pull-out: the joint servos' largest torque from its start to the "
+          f"end is {seen['limp']:.3g} N m")
+    mat = 2 * next(g for g in make_bay.GEOMS if g["name"] == "bay_mat_x3000")["size"][2]
+    check(s.landing is not None and s.dip < mat, f"it lands: {s.flight_result()}; it sinks {s.dip * 1000:.0f} mm into the "
+          f"{mat * 1000:.0f} mm padding")
+    land22 = s.landing_T
+
+    short = copy.deepcopy(setup)
+    short["flight"]["zero_g_s"] = 10.0
+    seen10 = dict(limp_playing=False)
+
+    def watch10(s, phase, T):
+        if phase == "pull-out" and s.keys is not None and s.playing and s.seq_t < s.duration():
+            seen10["limp_playing"] = seen10["limp_playing"] or float(np.abs(s.d.actuator_force[:s.nj]).max()) == 0.0
+    s10 = flown(short, watch=watch10)
+    k = s10.parabola.knots
+    zero = next(k[i + 1][0] - k[i][0] for i in range(len(k) - 1) if k[i + 1][2] == s10.parabola.free)
+    check(abs(zero - 10.0) < 1e-9 and s10.landing is not None and abs((land22 - s10.landing_T) - 12.0) < 1.0,
+          f"settings change the run: with zero_g_s = 10 the zero-g phase lasts {zero:.1f} s and it lands "
+          f"{land22 - s10.landing_T:.1f} s earlier than with 22 s")
+    check(seen10["limp_playing"], "a sequence still playing when the pull-out begins: the servos go limp anyway")
+
+    folded = copy.deepcopy(setup)
+    folded["start_pose"] = [0.0 if j % 2 == 0 else (110.0 if (j // 2) % 2 == 0 else -110.0) for j in range(24)]
+    folded["start_pose"][23] = 0.0  # m12_pitch has no servo
+    s3 = flown(folded, until=-0.0)
+    bad = not np.all(np.isfinite(s3.d.qpos)) or any(w.number for w in s3.d.warning)
+    check(not bad, "a tightly folded start shape (every pitch ±110°) held through the pull-up at 1.8 g: no NaN, no MuJoCo warning")
+
+    p = Parabola({**setup_file.FLIGHT_DEFAULTS, "pullup_s": 7.0, "pullout_s": 7.0, "jitter": False, "level_g": 0.38})
     check(abs(-p.at(p.t0 + 5)[1][2] - 0.38) < 1e-9 and abs(math.degrees(p.top) - math.degrees(math.atan(0.62))) < 1e-9,
           f"a Mars parabola holds 0.38 g and pitches over less: nose up {math.degrees(p.top):.1f} deg (zero g: "
-          f"{FLIGHT['pitch_deg']} deg)")
+          f"{setup_file.FLIGHT_DEFAULTS['pitch_deg']:g} deg)")
     m, d = load()
     s = Session(m, d)
     s.spin(-0.5, "x")

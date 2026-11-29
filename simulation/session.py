@@ -11,13 +11,13 @@ import mujoco
 import numpy as np
 
 from ends import Engine
-from flight import AXES, FlightBox
+from flight import AXES, Flight
 from make_chain import CHAIN_ROLL, build
-from sequence import LOG_DT, joint_servos, modules, read_ee, read_sequence, target
+from sequence import LOG_DT, angles_row, joint_servos, modules, read_ee, read_sequence, target
 from spec import FLIGHT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PARABOLA_S = FLIGHT["parabola_s"]                  # seconds of microgravity per parabola
+ZERO_G_S = FLIGHT["zero_g_s"]                      # seconds of zero g per parabola, unless a setup says otherwise
 
 
 def stamp():
@@ -52,7 +52,7 @@ class Logger:
         self.f.close()
 
 
-class Session(FlightBox):
+class Session(Flight):
     """Simulation state shared by the keyboard, the control window and the main loop."""
 
     def __init__(self, model, data, log_path=None, setup=None):
@@ -72,8 +72,10 @@ class Session(FlightBox):
         self.bay = [g for g in self.fixed if model.geom(g).name.startswith("bay_") and model.geom_contype[g]]  # it collides
         self.shells = [g for g in range(model.ngeom) if model.geom(g).name.endswith(("_sphere", "_hull"))]  # the chain's
         self.engines = {e: Engine(model, data, e) for e in ("ee1", "ee12")}  # the bottom and top engines
-        self.strings = [t for t in range(model.ntendon) if "_string" in model.tendon(t).name]
-        self.net = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "net")
+        self.hands = [e for e in range(model.neq) if model.equality(e).name.startswith("hand_")]  # the crew member's
+        self.servo_gain = model.actuator_gainprm[:self.nj, 0].copy()   # the servos as built: limp() zeroes these and
+        self.servo_bias = model.actuator_biasprm[:self.nj, 1:3].copy()  # gives them back
+        self.limped = False
         self.setup, self.row0, self.ee_cols, self.ee_row = None, None, {}, None
         self.flight, self.fly_t = None, None  # the setup's [flight], and the time into a parabola while flying
         self.turn_axis = self.pitch_axis(0.0)  # what turned is about: the pitch axes as the chain starts
@@ -86,14 +88,15 @@ class Session(FlightBox):
 
     def log_columns(self):
         engines = [f"{e.thrust():.4g}" for e in self.engines.values()]
-        flight = [*(f"{x / 9.81:.4g}" for x in self.m.opt.gravity), f"{self.gap * 1000:.1f}", f"{self.tension():.4g}"]
+        flight = [*(f"{x / 9.81:.4g}" for x in self.m.opt.gravity), f"{self.gap * 1000:.1f}", f"{self.hand_force():.4g}"]
         return engines + (flight if self.bay else [])
 
     def use_setup(self, setup):
         """Start from this setup from now on (and on Reset pose): the chain in its sequence's first row."""
         self.setup, self.flight = setup, setup["flight"] or None
         self.turn_axis = self.pitch_axis(self.flight["roll_deg"] if self.flight else 0.0)
-        self.row0 = read_sequence(setup["sequence"], self.m)[0] if setup["sequence"] else np.zeros(self.nj)
+        self.row0 = (angles_row(setup["start_pose"], self.m) if setup.get("start_pose") else
+                     read_sequence(setup["sequence"], self.m)[0] if setup["sequence"] else np.zeros(self.nj))
         self.reset()
 
     def place(self):
@@ -120,8 +123,8 @@ class Session(FlightBox):
         if self.setup:
             self.place()
         self.end_flight()
-        if self.flight and self.strings:  # back at the start, the strings are tied on again, as between parabolas
-            self.strings_on(True)
+        if self.flight and self.hands:  # back at the start, the crew member holds it again, as between parabolas
+            self.hands_on(True)
         mujoco.mj_forward(self.m, self.d)
         self.gap = self.bay_gap()[0]
         self.keys, self.playing = None, False
@@ -244,8 +247,8 @@ class Session(FlightBox):
         elif cmd == "restart":
             self.seq_t, self.playing, self.ee_row = 0.0, self.keys is not None, None
         elif cmd == "fly":
-            self.fly(c.get("file", ""), c.get("move", 3.0), c.get("hold", 1.0), c.get("release"), c.get("start"),
-                     c.get("hyper"), c.get("jitter"), c.get("spin"), c.get("manual", False))
+            timing = {k: c[k] for k in c if k not in ("cmd", "file", "move", "hold", "manual")}  # a flight's settings
+            self.fly(c.get("file", ""), c.get("move", 3.0), c.get("hold", 1.0), c.get("manual", False), **timing)
         elif cmd == "release":
             self.let_go()
         elif cmd in ("stop", "straighten"):
@@ -286,7 +289,8 @@ class Session(FlightBox):
             done = min(100, 100 * self.seq_t / self.duration())
             seq = f"{self.seq_name} {done:.0f}% ({'playing' if self.playing and done < 100 else 'paused' if not self.playing else 'done'})"
             secs = self.duration() / self.speed
-            seq += f", {secs:.1f} s" + ("" if secs <= PARABOLA_S else f": longer than a {PARABOLA_S:g} s parabola")
+            zero = self.flight["zero_g_s"] if self.flight else ZERO_G_S
+            seq += f", {secs:.1f} s" + ("" if secs <= zero else f": longer than the {zero:g} s of zero g")
             if done >= 100 and not self.done:
                 self.done = True
                 print(f"{self.seq_name} done: {self.summary()}")

@@ -19,6 +19,8 @@ with open(os.path.join(HERE, "meshes", "bay.json")) as _f:
 HOLD = tuple(BAY["hold"])  # m, cabin frame: where the chain is held, 1.1 m above the extra padding
 GEOMS = BAY["geoms"]       # what collides: name, kind (padding, floor, net, post, wall), type, pos, quat, size, face
 PAD_IMPEDANCE = (0.9, 0.95, 0.001)  # the padding's solimp: firm once touched
+CREW_RGBA = "0.85 0.70 0.55 0.15"     # the crew member: see-through, so the chain stays the focus (Wesley, 2026-11-29)
+CREW_X = -0.55                        # m, across the cabin: where they stand, inside the bay on the chain's aisle side
 NET_IMPEDANCE, NET_DAMPING = 0.05, 0.3  # the nets: a weak contact (so gravity isn't cancelled) with a spring and a
                                         # damping ratio; nets bounce, hence the low damping
 
@@ -52,9 +54,29 @@ def assets(asset):
         ET.SubElement(asset, "mesh", name=f"bay_look{k}", file=vis["mesh"])
 
 
-def cabin(rolling, looks=True):
+def crew(body, hands):
+    """The crew member: a see-through picture (no mass, touches nothing), standing on the extra padding beside the chain,
+    on its aisle side, hands on the held modules. hands: (x, y) of each held module in the world when the cabin is level
+    (the chain lies along y at the hold height). Positions here are in the cabin body's frame (from HOLD)."""
+    look = dict(type="capsule", rgba=CREW_RGBA, contype="0", conaffinity="0", mass="0", group="1")
+    hz, x = HOLD[2], CREW_X                    # the hold's height; where they stand, across the cabin
+    mid = sum(y for _, y in hands) / len(hands)
+    rel = lambda px, py, pz: (px - HOLD[0], py - HOLD[1], pz - HOLD[2])
+    parts = [((x, mid - 0.11, 0.06), (x, mid - 0.11, 0.86), 0.06), ((x, mid + 0.11, 0.06), (x, mid + 0.11, 0.86), 0.06),
+             ((x, mid, 0.95), (x, mid, 1.40), 0.14)]
+    for k, (hxx, hy) in enumerate(hands):  # each arm: from the shoulder to the hand on the module
+        shoulder = (x, mid + (0.2 if hy > mid else -0.2), 1.42)
+        parts.append((shoulder, (hxx - 0.05, hy, hz), 0.04))
+    for k, (a, b, r) in enumerate(parts):
+        ET.SubElement(body, "geom", name=f"crew{k}", fromto=v(*rel(*a), *rel(*b)), size=v(r), **look)
+    ET.SubElement(body, "geom", name="crew_head", type="sphere", pos=v(*rel(x, mid, 1.63)), size="0.11", rgba=CREW_RGBA,
+                  contype="0", conaffinity="0", mass="0", group="1")
+
+
+def cabin(rolling, looks=True, hands=()):
     """The cabin body, at HOLD: 10 t, on hinge cabin_pitch about x, with the bay's collision parts (massless: the cabin is
-    moved, never pushed), its look (looks=False leaves it out, and needs no mesh assets) and a camera."""
+    moved, never pushed), its look (looks=False leaves it out, and needs no mesh assets), the crew member holding the
+    modules at hands, and a camera."""
     body = ET.Element("body", name="cabin", pos=v(*HOLD))
     ET.SubElement(body, "inertial", pos="0 0 0", mass="1e4", diaginertia="1e4 1e4 1e4")
     ET.SubElement(body, "joint", name="cabin_pitch", type="hinge", axis="1 0 0", damping="0", armature="0", frictionloss="0")
@@ -69,6 +91,8 @@ def cabin(rolling, looks=True):
         for k, vis in enumerate(BAY["visuals"]):
             ET.SubElement(body, "geom", name=f"bay_look{k}", type="mesh", mesh=f"bay_look{k}", rgba=vis["rgba"],
                           pos=v(*(-h for h in HOLD)), contype="0", conaffinity="0", mass="0", group="1")
+    if looks and hands:
+        crew(body, hands)
     eye = (-0.9, -1.6, 0.4)  # a camera on the cabin, in the aisle aft of the bay, looking at where the chain is held
     back = [c / math.sqrt(sum(e * e for e in eye)) for c in eye]
     right = [-back[1], back[0], 0]

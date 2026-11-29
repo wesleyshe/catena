@@ -7,6 +7,7 @@ import numpy as np
 import trimesh
 
 import export_bay
+import setup_file
 from export_meshes import SRC, STAMP, fingerprint
 from make_chain import PRESETS
 from sequence import read_sequence, target
@@ -26,9 +27,9 @@ def check_compile():
     check(made == [bay, bcur], f"meshes/bay match the current bay CAD ({bay}, sha256 {bcur[:8]})" if made == [bay, bcur] else
           f"meshes/bay came from {made[0]} ({made[1][:8]}), not the current {bay} ({bcur[:8]}): run export_bay.py")
     print(f"  info  masses, sizes, ranges and servo for original14 come from {os.path.relpath(SPEC_FILE, HERE)}")
-    for flight in (None, {"box_m": [2.0, 1.3, 1.9], "strings": []}):
+    for flight in (None, setup_file.FLIGHT_DEFAULTS):
         m, _ = load(flight=flight)
-        check(m.nu == 25 and m.njnt == 24 + bool(flight), f"{'in the flight box' if flight else 'floating'}: {m.nbody - 1} "
+        check(m.nu == 25 and m.njnt == 24 + bool(flight), f"{'in the bay' if flight else 'floating'}: {m.nbody - 1} "
               f"bodies, {m.njnt - 1} hinges, {m.nu} actuators, {sum(m.body_mass):.3f} kg")
 
 

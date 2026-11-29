@@ -39,15 +39,18 @@ module = 1                    # which module carries the IMU (placeholder until 
 
 [flight]                      # the parabolic flight: Novespace A310 ZERO-G (Novespace's ITF-2025-01 "Interfaces", "ITF";
                               # not in git: ask Wesley for docs/ITF-2025-01-Interfaces-EN.pdf)
-parabola_s = 22               # microgravity per parabola (ITF §3.6, §3.10)
+# The timeline of one parabola: the defaults every setup's [flight] starts from (each one can be changed there and in
+# the control window).
+level_s = 3                   # level flight (1 g) before the pull-up and after the pull-out
+pullup_s = 23                 # the pull-up at 1.8 g, its ramps included (ITF §3.10: "approximately 23 seconds each")
+zero_g_s = 22                 # microgravity per parabola (ITF §3.6, §3.10)
+pullout_s = 23                # the pull-out at 1.8 g, its ramps included (ITF §3.10)
+ramp_up_s = 3                 # 1 g <-> 1.8 g (a smooth ramp; the sim's estimate)
+ramp_down_s = 4               # 1.8 g <-> zero g (the sim's estimate)
 hypergravity_g = 1.8          # the pull-up before it and the pull-out after it (ITF §3.10)
-hypergravity_s = 23           # each, from leaving 1 g to reaching zero g (ITF §3.10: "approximately 23 seconds each")
 jitter_g = [0.015, 0.015, 0.02]  # ± leftover g in zero g, normally: across the cabin, along it, vertical (ITF §3.10)
-box_mm = [2000, 1300, 1900]   # inside of the experiment box: along the cabin, across, height. Fits one side of the
-                              # aisle with the aisle clear; built on board from parts (experiments/flight_space.md)
 pitch_deg = 45                # the plane's nose-up as zero g begins, and nose-down as it ends (typical; check the
                               # attitude in Novespace's flight data)
-net_height_mm = 300           # the net across the box, above its floor: the room it has to give in a landing (placeholder)
 net_sag_mm = 20               # how far the net gives under the chain at 1 g (placeholder until the net is chosen)
 padding_sink_mm = 5           # how far one module sinks into the bay's padding at 1 g (placeholder until drop-tested)
 padding_damping = 0.6         # the padding's damping ratio: a bounce of e = 0.25 (Wesley's pick from a MuJoCo drop

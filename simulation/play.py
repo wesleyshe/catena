@@ -23,7 +23,7 @@ import mujoco
 import setup_file
 from flight import Parabola  # noqa: F401 (play.py's names, for verify.py and anyone's scripts: from play import ...)
 from sequence import LOG_DT, actuator, joint_servos, modules, read_sequence, target  # noqa: F401
-from session import HERE, PARABOLA_S, Session, load_model
+from session import HERE, ZERO_G_S, Session, load_model
 from viewer import Commands, run_viewer  # noqa: F401
 
 
@@ -77,7 +77,7 @@ if __name__ == "__main__":
             while session.fly_t is not None if fly else session.seq_t < session.duration() - 1e-9:
                 session.advance()
             secs = session.duration() / session.speed if session.keys is not None else 0
-            print(f"ran {secs:g} s" + (f" (longer than a {PARABOLA_S:g} s parabola)" if secs > PARABOLA_S else ""))
+            print(f"ran {secs:g} s" + (f" (longer than {ZERO_G_S:g} s of zero g)" if secs > ZERO_G_S else ""))
             if not fly:  # a flight prints its own summary as it lands
                 print(session.summary())
         else:
