@@ -222,15 +222,6 @@ def users(sequence):
     return names
 
 
-def single_axis_spin(spin):
-    """A setup's spin [x, y, z] (deg/s) as (rate, axis letter, warning), for the control window's one-axis Spin box.
-    It keeps the largest component; the warning names any others it had to drop."""
-    k = max(range(3), key=lambda i: abs(spin[i]))
-    dropped = [f"{'xyz'[i]} {spin[i]:g}" for i in range(3) if i != k and spin[i]]
-    warning = f"the control window spins about one axis: kept {'xyz'[k]}, dropped {', '.join(dropped)} deg/s" if dropped else ""
-    return (float(spin[k]), "xyz"[k], warning) if spin[k] else (0.0, "z", "")
-
-
 def build_args(setup):
     """make_chain.build()'s keyword arguments for this setup."""
     return dict(air=setup["air"], flight=setup["flight"] or None, thrust_N=setup["engines"].get("thrust_N"))

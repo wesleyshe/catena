@@ -247,25 +247,21 @@ class Session(Flight):
         elif cmd == "restart":
             self.seq_t, self.playing, self.ee_row = 0.0, self.keys is not None, None
         elif cmd == "fly":
-            timing = {k: c[k] for k in c if k not in ("cmd", "file", "move", "hold", "manual")}  # a flight's settings
-            self.fly(c.get("file", ""), c.get("move", 3.0), c.get("hold", 1.0), c.get("manual", False), **timing)
+            timing = {k: c[k] for k in c if k not in ("cmd", "file", "move", "hold", "manual", "spin")}  # its numbers
+            self.fly(c.get("file", ""), c.get("move", 3.0), c.get("hold", 1.0), c.get("manual", False), c.get("spin"), **timing)
         elif cmd == "release":
             self.let_go()
-        elif cmd in ("stop", "straighten"):
+        elif cmd == "stop":
             self.keys, self.playing = None, False
             self.engines_off()
-            if cmd == "stop" and self.fly_t is not None:
+            if self.fly_t is not None:
                 self.end_flight()
-            if cmd == "straighten":
-                self.d.ctrl[:self.nj] = 0
         elif cmd == "speed":
             self.speed = float(c["value"])
         elif cmd == "playback":
             self.playback = min(16.0, max(0.1, float(c["value"])))
         elif cmd == "physics":
             self.running = bool(c["run"])
-        elif cmd == "spin":
-            self.spin(float(c["rate"]), c.get("axis", "z"))
         elif cmd == "reset":
             self.reset()
         elif cmd == "log":

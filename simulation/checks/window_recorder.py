@@ -1,6 +1,6 @@
 """Press every button of the control window, with its link to the viewer replaced by a recorder, and write down what it
 sent: the command lines, and the setup file each (re)opening of the viewer would start from; also the window's layout
-(every widget's place and size) as it opens and with end effectors shown. No viewer opens.
+(every widget's place and size) as it opens. No viewer opens.
 
   .venv/bin/python checks/window_recorder.py OUT.txt       # used by same_as_before.py; needs a display (a Mac)
 """
@@ -90,35 +90,22 @@ def layout():
 lines.insert(0, "startup")
 lines.append("layout")
 layout()
-for text in ("Play", "Restart", "Pause", "Resume", "Stop", "Straighten", "Reset pose", "Spin", "Stop spin"):
+for text in ("▶  Play", "Pause", "Resume", "Stop", "Reset pose"):
     press(text)
 press("⏸", prefix=True)
-press("Also spin like this", prefix=True)
-press("Play")
-press("Also spin like this", prefix=True)
 press("✈", prefix=True)
-press("✂", prefix=True)
-press("Play")
+press("✋", prefix=True)
+press("▶  Play")
 press("Camera turns", prefix=True)
 press("Camera turns", prefix=True)
 press("Log to logs/")
 press("Log to logs/")
 press("Screenshot")
-press("Gravity")
-press("Gravity")
-load("2a_arm")
-layout()
-press("Hold")
-press("Let go")
-load("3a_U")
-layout()
-press("n0")
-press("n0")
-load("4a_walk")
-layout()
+press("Fire")
+press("Off")
 for name in p.setups():
     load(name)
-    press("Play")
+    press("▶  Play")
 p.quit()
 with open(sys.argv[1], "w") as f:
     f.write("\n".join(lines) + "\n")

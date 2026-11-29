@@ -14,22 +14,80 @@ from checks.common import CHECK_SETUPS, FOLD_SEQ, HERE, check, load
 
 def check_countdown():
     print("9. the countdown before a take: Play's commands wait for it, Stop calls it off")
-    take = [{"cmd": "reset"}, {"cmd": "countdown", "s": 5}, {"cmd": "spin", "rate": 10}, {"cmd": "play"}]
+    take = [{"cmd": "reset"}, {"cmd": "countdown", "s": 5}, {"cmd": "speed", "value": 1.0}, {"cmd": "fly"}]
     c = Commands()
     first, held, then = c.ready(take, 100.0), c.ready([], 104.9), c.ready([], 105.0)
     check([x["cmd"] for x in first] == ["reset"] and held == [] and c.left(102.0) == 3.0
-          and [x["cmd"] for x in then] == ["spin", "play"] and c.left(105.0) == 0,
-          "reset runs at once; the spin and play wait 5 s, then run together")
+          and [x["cmd"] for x in then] == ["speed", "fly"] and c.left(105.0) == 0,
+          "reset runs at once; the take's speed and fly wait 5 s, then run together")
     c = Commands()
     c.ready(take, 0.0)
     off, later = c.ready([{"cmd": "stop"}], 2.0), c.ready([], 6.0)
     check([x["cmd"] for x in off] == ["stop"] and later == [] and c.left(2.0) == 0,
-          "Stop during the countdown calls the take off: no spin, no play")
+          "Stop during the countdown calls the take off: no flight")
     c = Commands()
     c.ready(take, 0.0)
     again = c.ready(take, 3.0)
-    check([x["cmd"] for x in again] == ["reset"] and c.left(3.0) == 5 and [x["cmd"] for x in c.ready([], 8.0)] == ["spin", "play"],
-          "Play again during the countdown starts a fresh one, and plays once")
+    check([x["cmd"] for x in again] == ["reset"] and c.left(3.0) == 5 and [x["cmd"] for x in c.ready([], 8.0)] == ["speed", "fly"],
+          "Play again during the countdown starts a fresh one, and flies once")
+    check_window()
+
+
+def check_window():
+    """The control window, its link to the viewer replaced by a recorder (no viewer opens; its root stays hidden)."""
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as e:  # no display (CI): the window can't be made here
+        print(f"  info  the control window wasn't checked: no display ({type(e).__name__})")
+        return
+    root.withdraw()
+    import panel
+    sent = []
+
+    class Recorder:
+        opened = False
+
+        def open(self, path):
+            self.opened = True
+
+        def close(self):
+            pass
+
+        def send(self, cmd, **args):
+            sent.append({"cmd": cmd, **args})
+            return True
+
+        def poll(self):
+            connected, self.opened = self.opened, False
+            return connected, None, False
+    panel.ViewerLink = Recorder
+    p = panel.Panel(root)
+    p.poll()
+    widgets, todo = [], [root]
+    while todo:
+        w = todo.pop()
+        widgets.append(w)
+        todo += w.winfo_children()
+    labels = {str(w.cget("text")) for w in widgets if "text" in w.keys()}
+    gone = [t for t in ("Straighten", "Spin", "Stop spin", "Slip ring", "Gravity", "Hold", "In the flight box, m:") if t in labels
+            or any(x.startswith(t) for x in labels if t in ("Rod", "Slip ring"))]
+    timing = ("level_s", "pullup_s", "zero_g_s", "pullout_s", "ramp_up_s", "ramp_down_s", "hyper_g", "pitch_deg", "release_s", "start_s")
+    missing = [k for k in timing if k not in p.flight_vars]
+    check(not gone and not missing, "the control window is flight-only: no Straighten, Spin, Slip ring, Gravity, end-effector "
+          "or box controls, and a field for every timing" + (f" (still there: {gone})" if gone else "")
+          + (f" (no field: {missing})" if missing else ""))
+    p.flight_vars["zero_g_s"].set(10.0)
+    sent.clear()
+    p.play()
+    fly = [c for c in sent if c["cmd"] == "fly"]
+    check(fly and fly[-1].get("zero_g_s") == 10.0, f"Zero g s set to 10 in the window: Play sends fly with zero_g_s = "
+          f"{fly[-1].get('zero_g_s') if fly else 'no fly sent'}")
+    sent.clear()
+    p.engine_throttle["ee12"].set(0.5)
+    p.fire("ee12")
+    check({"cmd": "engine", "end": "ee12", "throttle": 0.5} in sent, f"Fire on the top engine sends {sent}")
+    p.quit()
 
 
 def check_setup_files():
@@ -61,7 +119,8 @@ def check_setup_files():
         path = os.path.join(tmp, "round.toml")
         mine = setup_file.new(sequence=seq, move_s=1.5, spin_deg_s=[0.0, 0.0, 0.5], air=True, engines={"thrust_N": 0.02},
                               start_pose=[10.0] * 24,
-                              flight={**setup_file.FLIGHT_DEFAULTS, "hands": [2, 10], "zero_g_s": 15.0, "jitter": False})
+                              flight={k: (not x if isinstance(x, bool) else [2, 10] if k == "hands" else x + 1)
+                                      for k, x in setup_file.FLIGHT_DEFAULTS.items()})  # every [flight] key changed
         m_eng, _ = load(**setup_file.build_args(mine))
         same_thrust = abs(m_eng.actuator("ee12_n0").gainprm[0] - 0.02) < 1e-12
         setup_file.save(path, mine, "a round trip")
@@ -70,13 +129,10 @@ def check_setup_files():
         setup_file.save(path, ours)
         written = open(path).read()
         same = same and setup_file.load(path)["sequence"] == FOLD_SEQ and written.startswith('sequence = "fold_sequence.csv"')
-        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: timing, spin, air, engine thrust (reaching the model), the flight, "
+        check(same and written.count("\n") == 3, "Save as then Load gives back the same setup: timing, spin, air, the start pose, engine thrust (reaching the model), "
+              "every [flight] key, "
               "and sequences in sequences/ or elsewhere; a file holds only sequence, timing and what isn't default")
 
-    one = setup_file.single_axis_spin
-    two = one([0, 2, 0.5])
-    check(one([0, 0, 0.5]) == (0.5, "z", "") and two[:2] == (2.0, "y") and "z" in two[2] and one([0, 0, 0]) == (0.0, "z", ""),
-          "a setup's spin, for the control window's one-axis Spin box: the largest axis, with a warning if others are dropped")
 
     names, bad = sorted(glob.glob(os.path.join(setup_file.SETUP_DIR, "*.toml")) + glob.glob(os.path.join(CHECK_SETUPS, "*.toml"))), []
     for path in names:

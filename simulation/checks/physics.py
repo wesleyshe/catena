@@ -31,7 +31,7 @@ def check_spin():
             s.advance()
 
     s = Session(m, mujoco.MjData(m))
-    s.command({"cmd": "spin", "rate": 20})
+    s.spin(20, "z")  # the spin at release (Session.spin; the window's Spin buttons are gone)
     L0, w0 = s.d.sensor("angmom").data.copy(), s.spin_rate()
     run(s, sec=2)
     straight, turned = s.spin_rate(), s.turned
@@ -40,12 +40,12 @@ def check_spin():
     run(s, "m6_pitch", 0)
     back, L1 = s.spin_rate(), s.d.sensor("angmom").data.copy()
     check(abs(w0 - 20) < 0.1 and abs(straight - 20) < 0.1 and abs(turned - 40) < 1,
-          f"Spin 20 deg/s: spins at {straight:.1f} deg/s and turns {turned:.1f} deg in 2 s")
+          f"spin 20 deg/s: spins at {straight:.1f} deg/s and turns {turned:.1f} deg in 2 s")
     check(folded > 25 and abs(back - 20) < 0.3 and np.allclose(L0, L1, atol=1e-6),
           f"folding into an L spins it up to {folded:.1f} deg/s, unfolding brings it back to {back:.1f} (L unchanged)")
-    s.command({"cmd": "spin", "rate": 0, "axis": "all"})
+    s.spin(0, "all")
     run(s, sec=1)
-    check(np.linalg.norm(s.d.sensor("angmom").data) < 1e-6 and abs(s.spin_rate()) < 0.01, "Stop spin: angular momentum back to 0")
+    check(np.linalg.norm(s.d.sensor("angmom").data) < 1e-6 and abs(s.spin_rate()) < 0.01, "spin 0 about every axis: angular momentum back to 0")
     s = Session(m, mujoco.MjData(m))
     s.spin(10, "x")
     s.spin(20, "z")

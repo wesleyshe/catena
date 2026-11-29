@@ -23,7 +23,7 @@ from session import HERE, stamp
 STEP_DEG = 5.0      # keyboard nudge per press
 KEYS = dict(next=266, prev=267, pitch_up=265, pitch_down=264, yaw_up=262, yaw_down=263, pause=32)  # GLFW codes
 BASE_RGBA, SELECT_RGBA = (0.78, 0.78, 0.80, 1), (1.0, 0.6, 0.2, 1)
-CALL_OFF = ("pause", "stop", "straighten", "reset", "quit")  # sent during a countdown, these call the take off
+CALL_OFF = ("pause", "stop", "reset", "quit")  # sent during a countdown, these call the take off
 WINDOW_NAME = "CATENA viewer"  # macOS saves the viewer window's size and place under this name, and reopens it there
 
 

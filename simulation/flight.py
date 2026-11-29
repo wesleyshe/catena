@@ -134,17 +134,18 @@ class Flight:
                     best = (dist, self.m.geom(b).name)
         return best
 
-    def fly(self, path="", move=3.0, hold=1.0, manual=False, **timing):
+    def fly(self, path="", move=3.0, hold=1.0, manual=False, spin=None, **timing):
         """Fly one parabola from here (Reset first for a fresh take): held in its start shape through level flight and
         the pull-up, let go release_s after zero g is reached (with the setup's spin at release added to what it keeps
         from the plane), the sequence from start_s after zero g, limp in the pull-out, onto the padding. timing: any of
-        the setup's [flight] keys, for this flight only. manual: no sequence, and it's held until let_go()."""
+        the setup's [flight] keys, for this flight only; spin: [x, y, z] deg/s at release (default: the setup's).
+        manual: no sequence, and it's held until let_go()."""
         if not self.flight:
             raise ValueError("this model isn't in the bay: give the setup a [flight] table and Rebuild")
         f = {**self.flight, **timing}
         self.parabola = Parabola(f)
         self.release_s, self.start_s, self.pending = f["release_s"], f["start_s"], (path, move, hold)
-        self.extra_spin = list(self.setup["spin_deg_s"]) if self.setup else [0.0, 0.0, 0.0]
+        self.extra_spin = list(spin) if spin is not None else list(self.setup["spin_deg_s"]) if self.setup else [0.0] * 3
         if manual:
             self.release_s, self.pending = math.inf, None
         self.fly_t, self.released, self.touch, self.gap_min, self.landing, self.dip = 0.0, None, None, 1.0, None, 0.0
