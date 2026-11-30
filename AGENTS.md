@@ -4,9 +4,10 @@ Instructions for any coding agent (Claude Code, Codex, Cursor, Copilot, ...) wor
 Read this file first, then the `AGENTS.md` in the folder you're working in.
 
 ## What this is
-- **CATENA** is a chain of 12 spherical modules joined by hinges that folds itself into shapes: the MIT Universal
-  Self-Folding Chain Robot (Mutis et al., ACM SCF 2025). Each module has up to two servos, yaw and pitch: Dynamixel
-  AX-12A on the published 14 cm chain, Feetech SCS0009 on the 7 cm build (`hardware/AGENTS.md`).
+- **CATENA** is a chain of spherical modules joined by hinges that folds itself into shapes: the MIT Universal
+  Self-Folding Chain Robot (Mutis et al., ACM SCF 2025). Each module has a yaw and a pitch servo: Dynamixel AX-12A on
+  the published 14 cm chain, Feetech SCS0009 on our build, the Ø80 mm V8.2 module with a plasma engine at each end
+  (`hardware/AGENTS.md`).
 - **Goal:** design microgravity (parabolic flight) experiments with it for MIT 16.88J / Columbia AERO E4450,
   Fall 2026. The proposal is `docs/CATENA Proposal.docx`, and `experiments/README.md` summarises the experiments.
 - **Course dates:**
@@ -33,24 +34,21 @@ neighbouring lines of one file get merge conflicts.
 
 ## Facts every area shares
 These are confirmed by the team. Change one only together with the other areas, and log it in the root `LOG.md`.
-- **Modules:** `m1` … `m12`.
-  - Each has a base `m{i}` (shell, the body or bracket holding the servos, servos) and an arm `m{i}_arm` (the C-handle;
+- **Modules:** `m1` … `m11`, and the two plasma engines at the ends (2026-11-29).
+  - Each module has a base `m{i}` (shell, the bracket holding the servos, servos) and an arm `m{i}_arm` (the C-handle;
     a yoke and hub on the 14 cm chain).
-  - Module 12 has no arm.
+  - The bottom engine `ee1` has no servo; it sits on m1's yaw servo. The top engine takes module 12's place (`m12`),
+    on its own yaw servo, with no pitch servo and no arm.
 - **Joints:**
-  - `m{i}_pitch` sits between base i and arm i.
-  - `m{i+1}_yaw` sits between arm i and base i+1.
-  - Module 12 has no pitch servo, and module 1's yaw servo only drives ee1 (below), so there are **22 actuated joints**,
-    23 with ee1.
-  - **End effectors (in the sim so far):** an optional extra module past m1 (`ee1`) and past m12 (`ee12`). ee1 sits on a
-    twist servo, and that servo is `m1_yaw`: with ee1 fitted there are 23 joints. ee12 is rigid.
-  - The 7 cm build fits ee1 for good (2026-11-21): a module with no servos on m1's yaw servo, so it has 23 joints.
+  - `m{i}_pitch` sits between base i and arm i (i = 1–11).
+  - `m{i+1}_yaw` sits between arm i and base i+1; `m12_yaw` turns the top engine.
+  - `m1_yaw` turns the bottom engine, with the same sign as every yaw.
+  - So there are **23 joints**.
 - **Sequence columns:** a fold sequence has 24 columns in the order `m1_yaw, m1_pitch, …, m12_yaw, m12_pitch`.
-  `m12_pitch` is always 0. `m1_yaw` is 0 unless ee1 is fitted, when it drives ee1's twist servo, with the same sign
-  as every yaw. Optional end-effector columns may follow (`ee1_grip`, `ee12_grip`, `ee1_n0` … `ee12_n4`); see
+  `m12_pitch` is always 0. Optional engine columns may follow (`ee1_n0`, `ee12_n0`: throttle 0–1); see
   `sequences/README.md`.
-- **Numbers live in `hardware/spec.toml`:** module count, spacing (70 mm), shell (Ø70 mm), ranges (pitch ±119°,
-  yaw ±150°), servo and masses. Code reads them from there; never copy them into code.
+- **Numbers live in `hardware/spec.toml`:** module count, spacing (80 mm), shell (Ø80 mm), ranges (pitch ±119°,
+  yaw ±150°), servo, masses and the engines' thrust. Code reads them from there; never copy them into code.
 - **Units:** degrees in sequence CSVs; SI (m, kg, s, N·m) in code; mm and g in CAD and the spec.
 
 ## Rules

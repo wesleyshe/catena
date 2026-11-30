@@ -2,49 +2,46 @@
 
 Read the root `AGENTS.md` first.
 
-This folder is a MuJoCo model of the chain:
-- It floats free in zero gravity, with no tether. A floor and gravity are optional.
-- You can drive it from the control window, the viewer's keys and sliders, fold-sequence CSVs, or headless.
+This folder is a MuJoCo model of the chain flying one parabola on the Novespace A310:
+- Every run is a parabola in our bay on the plane. The chain lies on the padding through the pull-up, a crew member
+  lets it go in the middle of the bay at zero g, and it lands on the padding in the pull-out.
+- What differs between runs is the fold sequence it plays, the shape it starts in, and the timeline, every part of
+  which is a setting.
+- It's driven from the control window (`Chain Sim.command`), from setup files, or headless.
 - It's used to predict what the chain will do in the flight experiments (`../experiments/`).
 
 `GUIDE.md` is the user guide (for clicking), `README.md` the reference. This file is for agents: status, map,
 contracts, decisions and open issues. History is in `LOG.md`.
 
-## Status (2026-11-21)
-- **Internally consistent, not yet checked against the real chain.**
-  - `verify.py` passes all 16 sections.
-  - Predictions hold for the numbers in `../hardware/spec.toml`, and some of those are placeholders.
-  - An outside review found the core sound but not yet a flight prediction; see "Is the sim good enough for flight?"
-    in `../experiments/findings.md`.
-- **It models the 7 cm SCS0009 chain in `../hardware/cad/7cm module.3dm`** (since 2026-11-21; `original14` is the
-  spec's chain whatever its size). Results in `findings.md` before then are for the 14 cm AX-12A chain, or `feetech85`
-  scaled from it. The build's module with no servos past m1 isn't an end-effector type yet (see Open issues).
-- **End effectors** (anchors, suction cups, thrusters; `../docs/design/2026-10-2*-end-effectors*.md`).
-- **The class demos are on branch `sim/demos-14cm`, not `main`** (since 2026-11-21): the 21 setups for the six class
-  simulations, their 8 demo-only sequences and the window's demo buttons. Their results stay in
-  `../experiments/findings.md`. `verify.py` flies two of them from `checks/setups/` (`1a_turn`, `4a_walk`).
-- **A setup with `[flight]` flies a whole A310 parabola** in the box (`../experiments/flight_space.md`): held by strings
-  (or its anchor) through 1.8 g, let go at T+1 s, the sequence from T+1.5 s, the pull-out onto the net. README: Flight.
-- **Refactored** (2026-11-03, `../docs/design/2026-11-03-refactor-plan.md`) into files that each do one thing, with
-  every result byte-identical to before.
+## Status (2026-11-29)
+- **Flight-only since the revamp** (`../docs/design/2026-11-29-flight-sim-revamp-design.md`). Everything that
+  latched on (end effectors, the rod and pole climb, plates, walking), the floor and gravity options, the slip ring,
+  the other presets and the old flight box are gone. They're kept on the local branch `sim/grabbing-archive`. The class
+  demos are on branch `sim/demos-14cm`. Setup files that use removed keys are refused with a message saying so.
+- **The chain is the V8.2 module** (`../hardware/cad/V8.2 module and engines.3dm`): eleven Ø80 mm modules at 80 mm
+  pitch and a plasma engine at each end. The bottom engine is on m1's yaw servo, the top one on its own servo
+  (`m12_yaw`). Masses are placeholders (`../hardware/spec.toml`).
+- **The bay** is `../hardware/cad/a310 bay.3dm`: a 4 m slice of the test area with our 2 m bay, its nets, corner
+  posts, padding and extra padding.
+- **Internally consistent, not yet checked against the real chain.** `verify.py` passes all 11 sections. Results in
+  `../experiments/findings.md` from before 2026-11-29 are for older chains (the 14 cm AX-12A or the 7 cm SCS0009).
 - **Owner: Wesley.** Wesley double-clicks `Chain Sim.command` rather than using the shell, and uses the sim to answer
   the professor's physics questions (`../experiments/findings.md`).
 
 ## Setup and commands (from this folder)
 ```
 uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt   # once
-.venv/bin/python verify.py                                   # all checks + renders/, ~100 s, opens no windows
-.venv/bin/python verify.py 15                                # one section (or several: verify.py 9 10)
-.venv/bin/python checks/same_as_before.py save DIR           # before a refactor; then: compare DIR (~3 min)
-.venv/bin/python make_chain.py [--preset feetech85] [-n 12] [--slip-ring] [--gravity 9.81] [--box]   # writes chain.xml
-.venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless                 # logs/run_log.csv
-.venv/bin/python play.py --seq ../sequences/reorient_loop.csv --headless --speed 4 --spin 0 0 1 --air   # flight-like
-.venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   # a whole run from a setup: with [flight], a parabola
-.venv/bin/mjpython play.py                                   # viewer only (macOS needs mjpython)
+.venv/bin/python verify.py                                   # all checks + renders/, ~2 min, opens no windows
+.venv/bin/python verify.py 10                                # one section (or several: verify.py 9 10)
+.venv/bin/python checks/same_as_before.py save DIR           # before a refactor; then: compare DIR
+.venv/bin/python make_chain.py [--air] [--bay]               # writes chain.xml (--bay: in the bay, held)
+.venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless                 # floating, logs/run_log.csv
+.venv/bin/python play.py --setup checks/setups/1a_turn.toml --headless   # a whole parabola from a setup
+.venv/bin/mjpython play.py --setup FILE                      # the viewer alone (macOS needs mjpython): built in the bay, no flight
 .venv/bin/python panel.py                                    # control window + viewer (= double-click Chain Sim.command)
-.venv/bin/python export_meshes.py                            # rebuild meshes/ from ../hardware/cad/7cm module.3dm
+.venv/bin/python export_meshes.py                            # meshes/ from ../hardware/cad/V8.2 module and engines.3dm
+.venv/bin/python export_bay.py                               # meshes/bay.json and meshes/bay/ from ../hardware/cad/a310 bay.3dm
 .venv/bin/python inspect_3dm.py [FILE.3dm]                   # summary of a .3dm (default: the current CAD)
-.venv/bin/python power_check.py [--modules 8] [--chain-awg 20] [--both-ends]   # servo current and voltage per setup, ~1 min
 ```
 Default paths are relative to this folder, so the scripts also work when run from somewhere else.
 
@@ -52,203 +49,163 @@ Default paths are relative to this folder, so the scripts also work when run fro
 | Path | What it is |
 |---|---|
 | **The model** (stdlib only) | |
-| `make_chain.py` | `build()` writes the model's XML: the world, the chain, plates and the rod, then the parts below. `PRESETS` and the chain's numbers are at the top: what people edit. Its command line writes `chain.xml`. |
-| `make_ends.py` | The end effectors in the model (`bodies`, `cup_pairs`), their placeholder numbers at the top, and where an end starts (`attach_point`, `leading_end`, `FACINGS`). |
-| `make_box.py` | The flight box in the model (`cabin`, `tie_ons`, `strings`, `held_height`), its numbers and look at the top. |
+| `make_chain.py` | `build(air, flight, thrust_N)` writes the model's XML: the chain, the engines (`make_ends`), and with a flight the bay (`make_bay`) and the hands' welds. `PRESETS["original14"]` and the chain's numbers are at the top: what people edit. Its command line writes `chain.xml`. |
+| `make_ends.py` | The two plasma engines: `bottom(m1, ...)` (body `ee1` on hinge `m1_yaw`), `top(m12)`, their hulls and nozzle sites, `actuators()` (thrust `ee1_n0`, `ee12_n0`). |
+| `make_bay.py` | The bay: `cabin()` (the cabin body, its collision parts from `meshes/bay.json`, its look, the crew member, a camera), the padding's and nets' contacts, `HOLD`, the crew member's poses (`LIE`, `STAND`, `crew_segments`, `elbow`, `capsule`), `CHAIN_REST_Y`, `MAT_Y` and `CLEAR`. |
 | `spec.py` | Reads `../hardware/spec.toml` once (`SPEC`, `HW`, `SERVO`, `MASS`, `FLIGHT`); the folders (`SEQ_DIR`, `SETUP_DIR`); `v()`. |
-| `setup_file.py` | Setup files: `load` (refuses unknown keys), `save` (writes TOML by hand: `ALWAYS`, then only what differs from `DEFAULTS`), `about` (a file's first `#` line, setups and CSVs alike), `summary`, `users` (the setups that play a sequence), `build_args`, `single_axis_spin`. |
+| `setup_file.py` | Setup files: `load` (refuses unknown and removed keys), `read_flight` (refuses timelines that can't fly), `save` (`ALWAYS`, then only what differs from `DEFAULTS`), `about`, `summary`, `users`, `build_args`. |
 | **The run** (MuJoCo) | |
-| `play.py` | The command line only: headless, or the viewer. It re-exports `Session`, `Parabola`, `Commands`, `read_sequence`, `target`, `joint_servos`, `modules`, `LOG_DT`, so `from play import ...` still works. |
-| `session.py` | `Session` (state, start pose, sequence playback, spin and turn, commands, log columns, readouts, summary), `Logger`, `load_model()`. |
-| `flight.py` | `Parabola` (the g and the plane's pitch over time) and `FlightBox`: Session's flight-box methods (strings, the box turning, the gap, the landing, the flight readouts and banner), which Session inherits. |
-| `ends.py` | `End`, one end effector at run time (hold, let go, grab on touch, cups, nozzles, loads, its readout line). `Session.grip` / `nozzle` pass to it. |
-| `sequence.py` | The fold-sequence format: `read_sequence`, `read_ee`, `target`, `EE_COLUMN`; `LOG_DT`; how actuators line up with the CSV (`actuator`, `modules`, `joint_servos`). |
-| `viewer.py` | The viewer window: `run_viewer` (the loop, keys, camera, big text, readouts to the panel), `Commands` (the countdown queue), screenshots; `KEYS` and `STEP_DEG` at the top. |
+| `play.py` | The command line only: headless, or the viewer. It re-exports `Session`, `Parabola`, `Commands`, `read_sequence`, `target`, `joint_servos`, `modules`, `LOG_DT`. |
+| `session.py` | `Session` (state, start pose, sequence playback, spin and turn, engines, commands, log columns, readouts, summary), `Logger`, `load_model()`. |
+| `flight.py` | `Parabola` (the g and the plane's pitch over time) and `Flight`, the run in the bay, which `Session` inherits: the chain on the padding, the hands, the stand-up and let-go, the crew member's pose and fade, limp in the pull-out, the landing, the flight readouts and banner. |
+| `ends.py` | `Engine`, one plasma engine at run time: `throttle`, `off`, `thrust`; its nozzle glows while firing. |
+| `sequence.py` | The fold-sequence format: `read_sequence`, `read_ee`, `target`, `angles_row`, `EE_COLUMN`; `LOG_DT`; how actuators line up with the CSV (`actuator`, `modules`, `joint_servos`). |
+| `viewer.py` | The viewer window: `run_viewer` (the loop, keys, camera, the status line, readouts to the window), `overlay` (what it draws), `Commands` (the countdown queue), screenshots. |
 | **The window** (stdlib only) | |
-| `panel.py` | The Tk control window, a separate process that drives `play.py` over a localhost socket. One `section_*` method per box; `start_take()` is how every take starts. |
-| `viewer_link.py` | The panel's link to the viewer: starts `play.py --setup FILE --panel PORT` under mjpython, sends commands, reads readouts. |
+| `panel.py` | The Tk control window, a separate process that drives `play.py` over a localhost socket. One `section_*` method per box; `TIMINGS` lists the flight fields; `readout_text` lays out the readouts. |
+| `viewer_link.py` | The window's link to the viewer: starts `play.py --setup FILE --panel PORT` under mjpython, sends commands, reads readouts. |
 | `Chain Sim.command` | Finder double-click launcher for `panel.py`. A Terminal window stays open while it runs. |
 | **Checks and tools** | |
-| `verify.py`, `checks/` | `verify.py` runs the 16 sections in `checks/` (one file per subject); see "Verification". `checks/same_as_before.py` (with `window_recorder.py`) is for refactors: verify's printout, the fold log, every setup flown headless, the XML of 47 models, every button's commands and the window's layout, the stdlib check. |
-| `stall_sweep.py` | Experiment A's stall length: the longest chain (original14) that stands out level from a wall at Earth, Mars, Moon and zero g, in steady gravity (~1 min; its setups are built in the script). |
-| `pole_climb_design.py` | Writes `../sequences/pole_climb.csv` for the 14 cm chain on a Ø100 mm pole; the angles fit any size with the pole scaled (5a: Ø61 mm). |
-| `power_check.py` | The STS3032 build's power: flies every setup in `setups/` and `checks/setups/` headless and reports the servos' peak current and the lowest servo voltage for the 6 V cable design and the 12 V converter design (`../hardware/electronics.md`). Its STS3032 and wire constants are at the top; setups with flight-box strings only build at 12 modules. |
-| `export_meshes.py`, `inspect_3dm.py` | 3dm → `meshes/` (one STL per rigid body, module frame, metres, under 20k triangles; the module centre from the CAD's axis lines); a 3dm's summary (units, layers, objects, tight mesh boxes). |
+| `verify.py`, `checks/` | `verify.py` runs the 11 sections in `checks/` (`model`, `physics`, `in_flight`, `engines`, `renders`, `controls`, helpers in `common`). `checks/same_as_before.py` (with `window_recorder.py`) is for refactors. |
+| `export_meshes.py`, `export_bay.py`, `inspect_3dm.py` | 3dm → `meshes/` (one STL per rigid body, module frame, metres); the bay 3dm → `meshes/bay.json` (what collides) and `meshes/bay/` (its look); a 3dm's summary. |
 | **Data and output** | |
-| `setups/` | Setups saved from the control window (empty on `main`; the class demos are on branch `sim/demos-14cm`). `verify.py` checks each loads and builds. |
-| `checks/setups/` | The two flights `verify.py` flies (`1a_turn`, `4a_walk`, copied from the class demos), and `power_check.py`'s default. |
-| `meshes/` | `base_first.stl` (module 1), `base_mid.stl` (2–11), `base_last.stl` (12), `arm.stl` (1–11). Generated, but committed. `SOURCE.txt` records the CAD file name and SHA-256 they came from. |
-| Git-ignored | `chain.xml` (nothing reads it: `play.py` builds the model fresh); `panel_setup.toml` (**the panel writes its settings, laid over the loaded setup, here every time it opens the viewer**, and starts `play.py --setup` with it); `renders/` (verify.py's PNGs); `logs/` (`run_log.csv` from the shell, `run_<stamp>.csv` from the panel), `screenshots/`; `.venv/`. |
+| `setups/` | Setups saved from the control window (empty on `main`). `verify.py` checks each loads and builds. |
+| `checks/setups/` | `1a_turn.toml`, the flight `verify.py` flies. |
+| `meshes/` | `base_first.stl` (module 1), `base_mid.stl` (2–11), `arm.stl` (1–11), `engine_bottom.stl`, `engine_top.stl`; `bay.json` and `bay/*.stl`. Generated, but committed. `SOURCE.txt` and `bay/SOURCE.txt` record the CAD file and SHA-256 they came from. |
+| Git-ignored | `chain.xml`; `panel_setup.toml` (**the window writes its settings, laid over the loaded setup, here every time it opens the viewer**, and starts `play.py --setup` with it); `renders/`; `logs/`; `screenshots/`; `.venv/`. |
 
 Fold sequences live in `../sequences/` because the robot software shares them. The CAD is in `../hardware/cad/`.
 
 **Staying on the latest hardware:** the real chain's numbers come from `../hardware/spec.toml` (`original14` *is* that
-spec; don't copy them into code), and `verify.py` fails if `meshes/` weren't exported from the current CAD. The meshes
-are visual only: stale ones give a wrong picture but the same physics.
+spec; don't copy them into code), and `verify.py` fails if `meshes/` or `meshes/bay/` weren't exported from the current
+CAD. The meshes are visual only (the shells and hulls collide): stale ones give a wrong picture but the same physics.
 
 ## How the pieces connect
 ```
-../hardware/cad/7cm module.3dm --export_meshes.py--> meshes/*.stl --make_chain.py--> chain.xml --> play.py
+../hardware/cad/V8.2 module and engines.3dm --export_meshes.py--> meshes/*.stl --+
+../hardware/cad/a310 bay.3dm --export_bay.py--> meshes/bay.json, meshes/bay/ ----+--make_chain.build()--> play.py
                                                                                      ^ JSON lines over 127.0.0.1
 Chain Sim.command --> panel.py (Tk) -- writes panel_setup.toml, spawns `mjpython play.py --setup it --panel PORT` --+
-setups/*.toml --setup_file.py--> build() args + run settings --> play.py --setup, or the panel's fields (Load / Save as)
-the model: spec.py --> make_ends.py, make_box.py --> make_chain.build()  (stdlib only, so the panel can import it)
+setups/*.toml --setup_file.py--> build() args + run settings --> play.py --setup, or the window's fields (Load / Save as)
+the model: spec.py --> make_ends.py, make_bay.py --> make_chain.build()  (stdlib only, so the window can import it)
 the run:   sequence.py, ends.py, flight.py --> session.Session --> viewer.run_viewer, or play.py --headless
 verify.py runs checks/, which build models with session.load_model() and drive session.Session headless.
 ```
 
 ## Working with Wesley
 - **Clicking, not typing.** Wesley prefers clicking to typing commands.
-- **Reopen after code changes.** After editing any of the `.py` files here, tell Wesley to close the
-  Chain Sim window and reopen it, because running processes keep the old code. Clicking Rebuild isn't enough: the open
-  panel has already loaded the old `make_chain`.
+- **Reopen after code changes.** After editing any of the `.py` files here, tell Wesley to close the Chain Sim window
+  and double-click `Chain Sim.command` again: running processes keep the old code, and Rebuild isn't enough.
 - **Done means verified:** run `verify.py` and do a real run before saying something is done.
+- **Sketches:** Wesley sketches poses and layouts. Ask which view a sketch is (top, side) if it isn't marked.
 
 ## Contracts (other files rely on these; keep them through any refactor)
 - **Regression suite.**
   - Run `.venv/bin/python verify.py` before and after. It must end with `ALL CHECKS PASSED`.
-  - Key numbers for original14: the centre of mass moves ≤ 0.005 mm in the random-motion test and |L| stays below
-    1e-7 of the summed body momenta; Spin 20 → 20.0 deg/s; an L fold → 32.1 deg/s; m11_pitch 90° from rest → −2.0° (7 cm chain).
-  - **Log columns:** `time, com_x/y/z, L_x/y/z, L_norm, max_torque, contacts, imu_qw/qx/qy/qz, imu_wx/wy/wz`.
-    Software and experiments read these, so add columns at the end rather than reordering. `max_torque` is over joint
-    servos only. After the end-effector columns, a model with the flight box adds `g_x, g_y, g_z` (the g applied, in g),
-    `box_gap_mm` and `string_N` (`Session.log_names`).
+  - Key numbers: the centre of mass moves ≤ 0.005 mm in the random-motion test and |L| stays below 1e-7 of the summed
+    body momenta; Spin 20 → 20.0 deg/s; an L fold → 31.7 deg/s; m11_pitch 90° from rest → −3.8°; the reorient loop
+    turns −39.1° let go at rest, −29.7° let go spinning 0.5 deg/s (section 10's "why").
+  - **Log columns:** `time, com_x/y/z, L_x/y/z, L_norm, max_torque, contacts, imu_qw/qx/qy/qz, imu_wx/wy/wz`, then
+    `ee1_thrust_N, ee12_thrust_N`, then in the bay `g_x, g_y, g_z` (the g applied, in g), `bay_gap_mm` and `hold_N`
+    (`Session.log_names`). Software and experiments read these, so add columns at the end rather than reordering.
   - For a pure refactor, the headless run (`play.py --seq ../sequences/fold_sequence.csv --headless --log FILE`) must
     give a byte-identical log before and after; `checks/same_as_before.py` checks that and every setup's log.
 - **Names in the model** (`make_chain.build`):
-  - Bodies are `m{i}` and `m{i}_arm`.
-  - Joints and actuators are `m{i}_yaw` and `m{i}_pitch`.
-  - Actuator order is the CSV column order, minus `m{N}_pitch`, and minus `m1_yaw` unless ee1 is fitted. Any other
-    actuators (end effectors, later) come after the joint servos; `sequence.joint_servos` counts these, `sequence.modules`
-    the modules.
-  - End effectors: bodies `ee1` (child of m1, on hinge `m1_yaw`, axis −Z so + turns the m12 side +, like every yaw) and
-    `ee{N}` (rigid child of m{N}), with geoms `ee{k}_visual` and `ee{k}_sphere`. They're added after the chain, so the
-    chain's body ids don't move. Both none → `build()` is byte-identical to before they existed.
-  - An anchor adds geom `ee{k}_tip` (the grip face; collides with nothing), mocap body `ee{k}_hold` and weld
-    `ee{k}_clamp` (to the hold, inactive). A suction cup adds body and geom `ee{k}_cup` (collides with nothing by
-    itself; explicit contact pairs with every world geom) and adhesion actuator `ee{k}_suck`. A thruster adds sites and
-    actuators `ee{k}_n0` … `n4` (push against the site's z; the site lights up while firing). `ends.End` tells the
-    types apart by these names. World geoms: `plate` (an attach point off the floor) and `rod`.
-  - Geoms: `m{i}_visual`, which `viewer.py` recolours for keyboard selection, and `m{i}_sphere`, whose radius `verify.py`
-    reads.
-  - Sensors `com`, `com_vel` and `angmom` sit on body `m1`.
-  - Sensors `imu_quat` (`framequat`) and `imu_gyro` sit on site `imu`, at the centre of the module named in `[imu]` in
-    the spec. The `Logger` and `Session.imu_turn` read them.
-  - `m1` must stay body id 1, with the free joint: `Session` uses `d.xpos[1]`, `subtree_com[1]` and `qvel[:6]`.
-- **The run's API used elsewhere** (in `session.py`, `flight.py`, `sequence.py`, `viewer.py`; `play.py` re-exports it):
-  - `verify.py` (`checks/`) uses `Session` (`advance`, `command`, `readouts`, `spin`, `spin_rate`, `imu_turn`, `inertia`, `turned`,
-    `d`), plus `read_sequence`, `target`, `joint_servos`, `LOG_DT`, `Commands` and `Parabola`.
-  - `make_chain.build(preset, n, slip_ring, gravity, air, ee1, ee_n, rod, flight)`. `air` takes its density from
-    `[flight]` in the spec; `ee1`/`ee_n` are a type from `EE_TYPES` or a dict like `EE_DEFAULTS`; `flight` is a
-    setup's `[flight]` (`box_m`, `strings`, `roll_deg`) or None. With it: no world floor; a body `cabin` (after the
-    chain, so m1 stays body 1; 10 t, on hinge `cabin_pitch`, so models with a box have one more qpos/qvel after the
-    chain's) carrying massless geoms `box_lid`, `box_floor`, `box_wall_±x/±y`, `net`, `cabin_floor`, `plate` (a deck
-    for an attach facing up) and `rod`, visual-only `frame*`, `net_frame*`, `mesh_*`, `door_*`, `foot*` (group 1),
-    camera `cabin`, and sites `m{i}_string{k}_end`; sites `m{i}_string{k}` on the modules; tendons `m{i}_string{k}`
-    (k = 0–3), limited, range set by the session. With None, `build()` is byte-identical to before the box existed. A
-    suction cup is a square box geom `ee{k}_cup` (side `cup_mm`).
-  - `Session(model, data, log_path, setup)`: with a setup, `reset()` (Reset pose) goes to its start pose. `Session.ends`
-    maps `ee1`/`ee{N}` to `End` (kind, armed, clamped, held, load, torque, peak, pops); `grip(end, on)`,
-    `nozzle(end, k, throttle)`. Per fitted end the log appends `ee{k}_held, ee{k}_load_N, ee{k}_torque_Nm, ee{k}_thrust_N`.
-  - Flight: `Session.fly(path, move, hold, release_s, start_s, hyper_s, jitter, spin, manual)` (call `reset()`
-    first; missing values come from the setup's `[flight]`), `let_go()`, `fly_t` (None unless flying), `parabola`
-    (`flight.Parabola(hyper_s, jitter, seed, level).at(t)` → phase, g in the box's frame, T, pitch; `.free` names the
-    reduced-g phase), `released`, `release_spin`, `liftoff` and `on_net()` (a `[flight] on_net` start), `touch` (counted
-    once it's been clear of everything), `gap_min`, `landing`, `dip`, `manual`, `flight_result()`, `banner()`;
-    `strings_on(on)`, `tension()`, `box_gap()`, `box_frame()`, `box_com()`, `com0_box`. Each step the session sets
-    gravity to the pitch-turned g and the cabin hinge's angle and rate. `turned` is in the box's frame about the
-    chain's starting pitch axis (`turn_axis`), `turned_space` the same in space; `inertia()` sums the chain only
-    (bodies rooted at m1). `reset()` ties the strings back on and puts gravity back; Stop lets them go.
-  - `Session.mid` is module n//2, which is m6 of 12. `turned` tracks its heading. `Session.nj` is the joint-servo count:
-    sequences write `ctrl[:nj]`. `Session.summary()` is the headless run's last line.
-- **Panel ↔ viewer protocol:**
-  - The panel is the socket server, on a port the OS picks. It passes `--panel PORT --log ""` to `play.py`.
-  - Commands are JSON lines `{"cmd": ...}`. The panel's Play sends reset first when a take has already run (and
-    Restart always does), then speed, playback, countdown (unless Countdown s is 0), spin (if "spin when Play
-    starts" is ticked) and play. `viewer.Commands` holds the commands sent after a countdown, and the viewer holds the
-    physics, until it ends; pause, stop, straighten, reset or quit during it call the take off. Pause, stop and
-    straighten turn the nozzles off; resume re-applies the current row:
-    play {file, move, hold}, pause, resume, restart, stop, speed {value}, playback {value}, grip {end, on},
-    nozzle {end, n, on},
-    gravity {g}, straighten, reset, log {on}, screenshot, physics {run}, spin {rate, axis: "x" | "y" | "z" | "all"},
-    countdown {s}, fly {file, move, hold, release, start, hyper, jitter, spin, manual}, release, camera {cabin}, quit.
-    With a flight box, Play and Restart send reset, speed, playback, countdown, fly instead of play; during a flight
-    started by hand, Play sends speed, playback, play (no reset or countdown, which would hold the physics).
-  - Readouts are JSON lines of display strings, sent 5 times a second. The panel shows them all and reads
-    `info["physics"]` to label its pause button.
+  - Bodies `m{i}` and `m{i}_arm` (i = 1–11); `m1` is body id 1, with the free joint `root` (`Session` uses
+    `d.xpos[1]`, `subtree_com[1]` and `qvel[:6]`).
+  - The bottom engine is body `ee1`, a child of m1 on hinge `m1_yaw` (axis −Z, so + turns the m12 side +, like every
+    yaw); the top engine is body `m12` on hinge `m12_yaw`; their hulls `ee1_hull`, `m12_hull`; nozzle sites
+    `ee1_nozzle`, `ee12_nozzle`.
+  - Joints and actuators `m{i}_yaw`, `m{i}_pitch`: 23 joint servos in the CSV's column order minus `m12_pitch`, then
+    the engines' thrust `ee1_n0`, `ee12_n0` (push along −z of the nozzle). `sequence.joint_servos` counts the servos.
+  - Geoms `m{i}_visual` (the viewer recolours them for keyboard selection) and `m{i}_sphere` (`verify.py` reads its
+    radius). Sensors `com`, `com_vel`, `angmom` on body `m1`; `imu_quat`, `imu_gyro` on site `imu` (the spec's `[imu]`).
+  - With a flight: body `cabin` after the chain (10 t, on hinge `cabin_pitch` about x), with massless collision geoms
+    `bay_pad_x*`, `bay_mat_x*` (padding), `bay_floor`, `bay_net_aisle/fwd/aft`, `bay_post_fwd/aft`, `bay_wall_NN`;
+    visual-only `bay_look{k}`, the crew member's capsules `crew{k}` (shins, thighs, waist, chest, then upper arm and
+    forearm per hand) and `crew_head` (group 1, touch nothing); camera `cabin`. Welds `hand_m{k}` (body1 the module,
+    body2 the cabin, `HAND_SOLREF`).
+- **The run's API used elsewhere** (in `session.py`, `flight.py`; `play.py` re-exports it):
+  - `Session(model, data, log_path, setup)`: with a setup, `reset()` (Reset pose) goes to its start pose; in the bay
+    that's on the padding (`rest_on_padding`), held, the crew member lying beside it (`crew_pose(0)`, `crew_seen(1)`).
+  - `Session.fly(path, move, hold, manual=False, spin=None, **timing)` (call `reset()` first; timing: any `[flight]`
+    key for this flight only), `let_go()`, `fly_t` (None unless flying), `parabola` (`Parabola(f).at(t)` → phase, g in
+    the cabin's frame, T, pitch; `.free` names the reduced-g phase), `released`, `release_spin`, `touch`, `gap_min`,
+    `landing`, `landed_on`, `landing_T`, `dip`, `manual`, `flight_result()`, `flight_readouts()`, `banner()`;
+    `hands_on(on)`, `hand_force()`, `limp(on)`, `bay_gap()`, `bay_frame()`, `bay_com()`, `lifting(T)`, `stand`.
+  - Each step the session sets gravity to the pitch-turned g and the cabin hinge's angle and rate. `turned` is in the
+    bay's frame about the chain's starting pitch axis (`turn_axis`), `turned_space` the same in space; `inertia()` sums
+    the chain only. `engine(name, throttle)`, `engines_off()`; `Session.engines` maps `ee1`, `ee12` to `Engine`.
+  - `Session.mid` is m6 (`turned` tracks its heading), `Session.nj` the joint-servo count (sequences write
+    `ctrl[:nj]`), `Session.summary()` the headless run's last line.
+- **The hands:** each weld's anchor is the held module's centre in the cabin's frame and its relpose position is 0, so
+  it holds at the module (a point 1.1 m away let a small turn show as a 3 mm shift). `lifting` moves the anchors.
+- **Window ↔ viewer protocol:**
+  - The window is the socket server, on a port the OS picks. It passes `--panel PORT --log ""` to `play.py`.
+  - Commands are JSON lines `{"cmd": ...}`: play {file, move, hold}, pause, resume, restart, stop, speed {value},
+    playback {value}, physics {run}, reset, log {on}, screenshot, countdown {s}, fly {file, move, hold, manual, spin,
+    and any `[flight]` timing}, release, engine {end, throttle}, camera {cabin}, quit. Play and Restart send reset,
+    speed, playback, countdown, fly; during a flight started by hand, Play sends speed, playback, play.
+    `viewer.Commands` holds what's sent after a countdown, and the viewer holds the physics, until it ends; pause,
+    stop, reset or quit during it call the take off.
+  - Readouts are JSON lines of display strings, 5 times a second. The window shows them (`readout_text`) and reads
+    `info["physics"]` and `"by hand"`. With the window connected the viewer draws only the status line
+    (`viewer.overlay`).
 - **Keep `make_chain.py`, `setup_file.py` and `panel.py` stdlib-only**, and what they import: `make_ends.py`,
-  `make_box.py`, `spec.py`, `viewer_link.py`. That's what lets the panel run under the throwaway-bundle screenshot
-  trick (see Gotchas); `checks/same_as_before.py` tests it.
-- **Setup files:** keys are `setup_file.DEFAULTS`, plus tables `[ee1]`, `[ee{modules}]` (type + that type's
-  `SETTINGS`), `[rod]` and `[flight]` (`FLIGHT_DEFAULTS`; strings default to `default_strings(modules)`). A relative `sequence` is relative to `../sequences/`. New keys go in `DEFAULTS` (and
-  `build_args` if `build()` needs them); `load` refuses anything else. `[rod] wrap_m` starts the bare chain wrapped
-  around the rod (`Session.wrap`): its sequence's first row must be a coil (every pitch the same, every yaw the same).
-  The panel keeps the loaded setup and lays its fields over it, so keys without a field survive Save as. `save` writes
-  only `ALWAYS` and non-default keys, so a setup that leaves a key out follows `DEFAULTS` (and `modules` the spec).
-  `DEMOS` and `verify.py` name setups by file name: renaming one means updating both.
-  - **A sequence is only the moves.** The world and end effectors a sequence was written for live in its setup, and
-    each CSV's first `#` line says what it does (the panel shows it; `verify.py` checks it's there).
-- **Paths:**
-  - Everything resolves from the script folder (`HERE`): `meshes/`, `logs/`, `screenshots/`, `chain.xml`.
-  - Sequences come from `../sequences/`, `export_meshes.py` reads `../hardware/cad/`, and `spec.py` reads
-    `../hardware/spec.toml` (with `tomllib`, which is stdlib) when it's imported.
-  - `Chain Sim.command` expects `panel.py` and `.venv/` next to it.
+  `make_bay.py`, `spec.py`, `viewer_link.py`. `verify.py` section 11 checks it.
+- **Setup files:** keys are `setup_file.DEFAULTS` plus tables `[engines]` (`ENGINE_DEFAULTS`) and `[flight]`
+  (`FLIGHT_DEFAULTS`). A relative `sequence` is relative to `../sequences/`. New keys go in `DEFAULTS` (and
+  `build_args` if `build()` needs them); `load` refuses anything else, and `REMOVED`/`REMOVED_FLIGHT` name the keys
+  the revamp removed. The window keeps the loaded setup and lays its fields over it, so keys without a field survive
+  Save as. `save` writes only `ALWAYS` and non-default keys.
+  - **A sequence is only the moves.** Its first `#` line says what it does (the window shows it; `verify.py` checks it).
+- **Paths:** everything resolves from the script folder (`HERE`); sequences from `../sequences/`; the exporters read
+  `../hardware/cad/`; `spec.py` reads `../hardware/spec.toml` when imported. `Chain Sim.command` expects `panel.py` and
+  `.venv/` next to it.
 - **Coupled physics settings; change them together.**
   - The RK4 timestep, `armature`, `kv` and the masses: see "Physics choices" in `README.md` for the stability rule.
   - `SERVO_LAG` (5 ms) and `LOG_DT` (10 ms target updates).
+  - `HAND_SOLREF` (0.002): MuJoCo scales a weld's stiffness by what it holds, so a softer one lets the chain sag
+    90 mm at 1.8 g.
   - `mj_forward` after `mj_step`, before reading sensors.
 - **`GUIDE.md` is the user guide, `README.md` the reference.** Keep GUIDE's steps and README's commands and tables in
   sync with the code, and check a GUIDE step in the real window before changing it.
 
 ## Open issues / next steps
-1. **Key-reset report (unresolved).** On 2026-10-17 Wesley reported that Fn + Left/Right "reset everything".
-   Hypothesis: our Space (physics pause) also pauses MuJoCo's viewer, whose Left/Right then step through its history.
-   To reproduce: in your own viewer, press Space, then Right, and watch `time`. Likely fix: move pause off Space or the
-   yaw nudges off Left/Right; ask Wesley which keys.
-2. **Dock app (offered, never answered):** a "Chain Sim.app" with no Terminal window (a bundle or `osacompile` applet).
-3. **Placeholder parameters** (`../hardware/AGENTS.md` lists what to measure). In the spec: 90 g per base and 6 g per
-   arm (end modules equal to the middle ones; `module_g` takes each weighed module), the IMU module, the box and net.
-   In `make_chain.py`: the `feetech85` and 7 cm masses are scaled estimates; `armature`, `kv`, `GEAR_FRICTION` are
-   tuned; `ROLLING_RESISTANCE = 0.03` is tuned for settling, not measured; `KP_SATURATE = 10°`.
-4. **Sliders and drift.** Slider drags are instant target jumps (one 200 s session drifted 0.68 mm; acceptable).
-5. **Window placement.** The control window is always on top and covers part of the viewer's left panel.
-6. **`turned` and `spin` are about the vertical only** (the box's, in the flight box): the axis pitch folds turn about,
-   since `CHAIN_ROLL = 0` makes the pitch axes vertical. For 3D, use `IMU turn` and the `imu_*` log columns.
-7. **Rotor momentum isn't modelled.** `armature` adds the motors' inertia but not their spin momentum,
-   ~(armature/254)·q̇. It cancels over a closed shape loop; for the slip-ring reaction-wheel finding it's ~3%.
-8. **The servo model is tuned, not identified.** `kv` (no servo counterpart; 0.15 on the SCS0009 so a 60° step settles in
-   0.44 s with 0.5° overshoot) makes joints lag their targets (on the AX-12A chain: 7.6° at default timing, 2.2° without it); net turns barely depend on it (±50% on any servo setting moves a 4-loop turn by
-   ≤ 1.2°), joint timing and peak torque do. Fix: bench step-response and speed-under-load tests, then fit them.
-9. **Not modelled yet** (`../experiments/README.md` lists what the experiments need): prediction ranges over release
-   errors; strings letting go at different times; a cloth net (the sim's is a spring, a few mm deep at rest); the
-   plane's measured attitude and acceleration record, its roll and yaw.
-10. **The build's module with no servos** (ee1, on m1's yaw servo): no end-effector type draws it yet, and `make_ends.py`
-   puts the twist servo's mass (`EE_SERVO_MASS`) in ee1, where in the build it's in m1. A `module` type would fix both.
-11. **Small things from the phase 1 review** (the rest was fixed in phase 2): `joint_servos` doesn't assert the joint
-   servos come first; the setup's about line follows the picker before Load, and Save as prefills it.
+1. **Placeholder parameters** (`../hardware/AGENTS.md` lists what to measure): the V8.2 module's and engines' masses,
+   the engines' thrust, the IMU module. In `make_chain.py`: `armature`, `kv`, `GEAR_FRICTION` are tuned;
+   `ROLLING_RESISTANCE = 0.03` is tuned for settling; `KP_SATURATE = 10°`.
+2. **The servo model is tuned, not identified.** `kv` makes joints lag their targets; net turns barely depend on it,
+   joint timing and peak torque do. Fix: bench step-response and speed-under-load tests, then fit them.
+3. **The bay's position is a placeholder** (x 3–5 m in the test area) and its nets are springs, not cloth.
+4. **The crew member is a picture, not a person.** Their hands are two stiff welds that move the chain along a smooth
+   path to the middle; real hands shake, and a real release isn't clean. Not modelled yet: prediction ranges over
+   release errors, the plane's measured attitude and acceleration record, its roll and yaw.
+5. **`turned` and `spin` are about one axis** (the chain's starting pitch axis, in the bay's frame). For 3D, use
+   `IMU turn` and the `imu_*` log columns.
+6. **Rotor momentum isn't modelled.** `armature` adds the motors' inertia but not their spin momentum.
+7. **Key-reset report (unresolved, 2026-10-17):** Fn + Left/Right "reset everything" in the viewer. Hypothesis: Space
+   (our physics pause) also pauses MuJoCo's viewer, whose Left/Right then step through its history.
+8. **Window placement.** The control window is always on top and covers part of the viewer's left panel.
 
 ## Physics choices and interface details
-In `README.md`, at the end: why the servo model, masses, integrator, floor, world layout, end effectors and flight are
-built as they are (read before changing any of them), and how `spin`, the readouts, timing, screenshots and keys work.
+In `README.md`, at the end: why the servo model, masses, integrator, bay contacts, parabola and hands are built as they
+are (read before changing any of them), and how `spin`, the readouts, timing, screenshots and keys work.
 
 ## Gotchas for agents
 - **macOS viewer:** it needs `mjpython`. Tk can't run inside mjpython because both need the main thread; that's why
-  the panel is a separate process.
+  the window is a separate process.
 - **Don't touch other people's windows.** Check `ps` for `panel.py|play.py` first, and launch your own instance to test.
-- **The viewer window (macOS)** reopens where it was, with its UI size fixed when it opens ("Interface details").
-- **The passive viewer ignores `<visual><global azimuth/elevation>`.** `run_viewer` calls `mjv_defaultFreeCamera`
-  instead, and `statistic extent` = the chain length, so the whole chain fits.
-- **Screenshots (macOS):** screen tools can see the mjpython viewer but not the Tk panel; the throwaway-bundle
-  workaround is in "Interface details" in `README.md`. Offscreen renders (`mujoco.Renderer`) need no permission.
+- **Screenshots (macOS):** the computer-use tools can capture the mjpython viewer (`org.mujoco.mjpython`) in the
+  background; `screencapture` from the shell can't. Offscreen renders (`mujoco.Renderer`) need no permission.
+- **Model changes at run time reach the viewer:** the crew member's pose and fade change `geom_pos/quat/size/rgba`, the
+  nozzles `site_rgba`, the hands `eq_data`.
 - **Scripted GUI tests can press real buttons:** find the `ttk.Button` by its text, call `.invoke()`, and run with
   `python -u`.
-- **End effectors in MuJoCo:** their actuators must override the servo defaults, and a cup's contact margin is its
-  reach even with `gap` set (why `CUP_MARGIN` is 1 mm). Both are in README's "Physics choices", under End effectors.
 - **Clean up after experiments:** delete `MUJOCO_LOG.TXT` (written when a run goes unstable) and `__pycache__/`.
 
 ## Verification
-`verify.py` has 16 sections, from compiling against the current CAD to a parabola in the flight box and the setup
-files. The sections are in `checks/`, one file per subject (`model`, `physics`, `in_flight`, `renders`,
-`end_effectors`, `controls`, with helpers in `common`); `verify.py` runs them in order, and `verify.py 15` (or
-`verify.py 9 10`) runs just those. Its perfect-zero-g checks build their own setups in code (13, the pole climb) rather
-than reading setup files; its flights (15) read `checks/setups/`. Its docstring says what each checks, and the key numbers are under Contracts.
+`verify.py` has 11 sections, from compiling against the current CAD to a whole parabola in the bay and the setup files.
+The sections are in `checks/`, one file per subject; `verify.py` runs them in order, and `verify.py 10` (or
+`verify.py 9 10`) runs just those. Its flight (10) reads `checks/setups/1a_turn.toml`. Its docstring says what each
+section checks, and the key numbers are under Contracts.

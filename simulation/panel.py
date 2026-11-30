@@ -3,27 +3,31 @@
 Double-click 'Chain Sim.command' in Finder, or run: .venv/bin/python panel.py
 It lays its settings over the loaded setup, writes that to panel_setup.toml, opens the MuJoCo viewer (play.py --setup,
 under mjpython) next to it, and sends the viewer commands over a local socket. The viewer sends live readouts back,
-shown here and drawn in the viewer.
+shown here (the viewer itself shows only the status line: the countdown, the g and the phase).
 """
 import copy
 import glob
 import os
 import subprocess
+import textwrap
 import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
 import setup_file
-from make_chain import N_MODULES, PRESETS
-from make_ends import EE_DEFAULTS, EE_TYPES, FACINGS
-from setup_file import FLIGHT_DEFAULTS, SEQ_DIR, SETUP_DIR, default_strings
+from setup_file import ENGINE_DEFAULTS, FLIGHT_DEFAULTS, SEQ_DIR, SETUP_DIR
 from viewer_link import ViewerLink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL_SETUP = os.path.join(HERE, "panel_setup.toml")  # what the open viewer was built from (git-ignored)
-SPIN_AXES = ["vertical (z)", "along chain (y)", "across (x)"]  # the letter before ")" is what the viewer gets
-STARTS = ["floating", "on a surface", "on the rod"]
+STARTS = ["the sequence's first row", "straight", "the loaded setup's"]  # the shape the crew member holds it in
+TIMINGS = (("level_s", "Level s", 0, 30, 1), ("pullup_s", "Pull-up s", 2, 60, 1), ("zero_g_s", "Zero g s", 1, 60, 1),
+           ("pullout_s", "Pull-out s", 2, 60, 1), ("ramp_up_s", "1↔1.8 g ramp s", 0.5, 10, 0.5),
+           ("ramp_down_s", "1.8↔0 g ramp s", 0.5, 10, 0.5), ("hyper_g", "Pull-up g", 1, 3, 0.1),
+           ("pitch_deg", "Nose-up °", 0, 60, 1), ("level_g", "g in zero g", 0, 1, 0.01),
+           ("lift_s", "Stand up s", 0.1, 10, 0.1), ("release_s", "Let go at T+ s", 0, 20, 0.1),
+           ("start_s", "Sequence at T+ s", 0, 20, 0.1), ("fade_s", "Fade out s", 0, 10, 0.1),
+           ("roll_deg", "Roll °", -180, 180, 15))  # the [flight] numbers with a field: key, label, low, high, step
 COUNTDOWN_S = 5  # the Countdown s box starts here: Play and Restart show T-5 ... T-1 in the viewer first
-ROD = {"from": [0.0, -1.2, 1.0], "to": [0.0, 1.2, 1.0], "diameter_mm": 35.0}  # until a setup says where the rod is
 FIRST_SEQ = "fold_sequence.csv"  # picked when the window opens: it plays on the bare chain
 
 
@@ -31,101 +35,11 @@ def spinbox(parent, var, lo, hi, step, width=6, **kw):
     return ttk.Spinbox(parent, from_=lo, to=hi, increment=step, textvariable=var, width=width, **kw)
 
 
-class EndBox:
-    """One end effector's controls: its type, then that type's settings and, while running, its buttons."""
-
-    def __init__(self, panel, parent, key, title):
-        self.panel, self.key = panel, key
-        self.type, self.start, self.facing = tk.StringVar(value="none"), tk.StringVar(value=STARTS[0]), tk.StringVar(value="up")
-        self.at, self.along, self.roll = [tk.DoubleVar() for _ in range(3)], tk.DoubleVar(value=0.3), tk.DoubleVar()
-        self.settings = {k: tk.DoubleVar(value=EE_DEFAULTS[k]) for k in ("pull_N", "cup_mm", "friction", "thrust_N")}
-        self.jets = [tk.BooleanVar() for _ in range(5)]
-        f = ttk.Frame(parent)
-        f.pack(fill="x", pady=(0, 6))
-        self.rows = {}
-
-        def row(name, r):
-            self.rows[name] = ttk.Frame(f)
-            self.rows[name].grid(row=r, column=0, sticky="w", padx=(12 if r else 0, 0))
-            return self.rows[name]
-
-        top = row("top", 0)
-        ttk.Label(top, text=title, width=22).pack(side="left")
-        ttk.Combobox(top, textvariable=self.type, values=EE_TYPES, state="readonly", width=9).pack(side="left")
-        self.grip = ttk.Frame(top)
-        for text, on in (("Hold", True), ("Let go", False)):
-            ttk.Button(self.grip, text=text, width=6, command=lambda on=on: panel.send("grip", end=self.name(), on=on)).pack(side="left")
-        self.nozzles = ttk.Frame(top)
-        ttk.Label(self.nozzles, text=" nozzles").pack(side="left")
-        for k, var in enumerate(self.jets):
-            ttk.Checkbutton(self.nozzles, text=f"n{k}", variable=var,
-                            command=lambda k=k: panel.send("nozzle", end=self.name(), n=k, on=self.jets[k].get())).pack(side="left")
-        place = row("place", 1)
-        ttk.Label(place, text="Starts").pack(side="left")
-        ttk.Combobox(place, textvariable=self.start, values=STARTS, state="readonly", width=11).pack(side="left", padx=4)
-        ttk.Label(place, text="facing").pack(side="left")
-        ttk.Combobox(place, textvariable=self.facing, values=list(FACINGS), state="readonly", width=4).pack(side="left", padx=4)
-        ttk.Label(place, text="roll°").pack(side="left")
-        spinbox(place, self.roll, -180, 180, 15, 5).pack(side="left", padx=4)
-        at = row("at", 2)
-        for axis, var in zip("xyz", self.at):
-            ttk.Label(at, text=f"{axis} m").pack(side="left")
-            spinbox(at, var, -5, 5, 0.1, 5).pack(side="left", padx=(2, 8))
-        ttk.Label(row("rod", 3), text="along the rod, m").pack(side="left")
-        spinbox(self.rows["rod"], self.along, -5, 5, 0.05, 5).pack(side="left", padx=4)
-        self.note = ttk.Label(row("note", 4), text="ee1 sets where the chain starts; this end holds what it lands on")
-        self.note.pack(side="left")
-        cup = row("cup", 5)
-        for label, k, lo, hi, step in (("pull N", "pull_N", 1, 200, 5), ("cup mm", "cup_mm", 10, 120, 5),
-                                       ("friction", "friction", 0, 2, 0.1)):
-            ttk.Label(cup, text=label).pack(side="left")
-            spinbox(cup, self.settings[k], lo, hi, step, 5).pack(side="left", padx=(2, 8))
-        ttk.Label(row("thrust", 6), text="thrust per nozzle, N").pack(side="left")
-        spinbox(self.rows["thrust"], self.settings["thrust_N"], 0, 5, 0.05, 5).pack(side="left", padx=4)
-        for var in (self.type, self.start):
-            var.trace_add("write", lambda *a: panel.show_ends())
-
-    def name(self):
-        return "ee1" if self.key == "ee1" else f"ee{int(self.panel.modules.get())}"
-
-    def placed(self):
-        return self.type.get() in ("anchor", "suction") and self.start.get() != STARTS[0]
-
-    def show(self, other_placed=False):
-        """Show only what this type has; grey out the placement if the other end (ee1) sets where the chain starts."""
-        kind, start = self.type.get(), self.start.get()
-        grips, ignored = kind in ("anchor", "suction"), other_placed and self.key == "ee_n"
-        self.grip.pack(side="left", padx=(8, 0)) if grips else self.grip.pack_forget()
-        self.nozzles.pack(side="left", padx=(8, 0)) if kind == "thruster" else self.nozzles.pack_forget()
-        for name, on in (("place", grips and not ignored), ("at", grips and not ignored and start == STARTS[1]),
-                         ("rod", grips and not ignored and start == STARTS[2]), ("note", grips and ignored),
-                         ("cup", kind == "suction"), ("thrust", kind == "thruster")):
-            self.rows[name].grid() if on else self.rows[name].grid_remove()
-
-    def get(self, base):
-        """This end's entry for a setup: `base` (what was loaded) with the fields laid over it."""
-        e = {**copy.deepcopy(base), "type": self.type.get(), **{k: float(v.get()) for k, v in self.settings.items()}}
-        if self.type.get() in ("anchor", "suction"):
-            where = {"at": [float(v.get()) for v in self.at]} if self.start.get() == STARTS[1] else \
-                    {"rod_m": float(self.along.get())} if self.start.get() == STARTS[2] else {}
-            e["attach"] = {**where, "facing": self.facing.get(), "roll_deg": float(self.roll.get())} if where else {}
-        return e
-
-    def set(self, e):
-        self.type.set(e["type"])
-        for k, v in self.settings.items():
-            v.set(e[k])
-        a = e["attach"]
-        self.start.set(STARTS[1] if "at" in a else STARTS[2] if "rod_m" in a else STARTS[0])
-        if "at" in a:
-            for var, x in zip(self.at, a["at"]):
-                var.set(x)
-        if "rod_m" in a:
-            self.along.set(a["rod_m"])
-        self.facing.set(a.get("facing", "up"))
-        self.roll.set(a.get("roll_deg", 0.0))
-        for var in self.jets:
-            var.set(False)
+def readout_text(info, width=80):
+    """The viewer's readouts as the window shows them: one per line, the values lined up, long ones wrapped."""
+    pad = max(map(len, info)) + 2
+    return "\n".join(textwrap.fill(str(v), width, initial_indent=f"{k:<{pad}}", subsequent_indent=" " * pad)
+                     for k, v in info.items())
 
 
 class Panel:
@@ -137,37 +51,29 @@ class Panel:
         self.link, self.sim_running = ViewerLink(), True
         self.loaded = setup_file.new()  # the last setup loaded: it keeps whatever has no field here
         self.played = False  # a take has run since the viewer opened or Reset pose: the next Play starts from the start
-        self.loaded_flight = False  # the open viewer has the flight box: Play flies the parabola
         self.manual = False  # a parabola started by hand is flying: Play plays the sequence now (poll keeps this up to date)
 
-        self.preset, self.modules, self.slip = tk.StringVar(value="original14"), tk.IntVar(value=N_MODULES), tk.BooleanVar()
         self.seq, self.move, self.hold = tk.StringVar(), tk.DoubleVar(value=3.0), tk.DoubleVar(value=1.0)
         self.speed, self.playback = tk.DoubleVar(value=1.0), tk.DoubleVar(value=1.0)
+        self.start_shape = tk.StringVar(value=STARTS[0])
         self.countdown = tk.IntVar(value=COUNTDOWN_S)  # not saved in setups: it stays put while you switch setups
-        self.gravity, self.g = tk.BooleanVar(), tk.DoubleVar(value=9.81)
         self.logging, self.status = tk.BooleanVar(), tk.StringVar(value="starting the viewer...")
-        self.spin_rate, self.spin_axis = tk.DoubleVar(value=20.0), tk.StringVar(value=SPIN_AXES[0])
-        self.air, self.rod, self.rod_mm = tk.BooleanVar(), tk.BooleanVar(), tk.DoubleVar(value=35.0)
-        self.box_on, self.box_m = tk.BooleanVar(), [tk.DoubleVar(value=x) for x in FLIGHT_DEFAULTS["box_m"]]
-        self.strings_text, self.jitter = tk.StringVar(value=" ".join(map(str, default_strings(N_MODULES)))), tk.BooleanVar(value=True)
-        self.release, self.start = tk.DoubleVar(value=FLIGHT_DEFAULTS["release_s"]), tk.DoubleVar(value=FLIGHT_DEFAULTS["start_s"])
-        self.hyper = tk.DoubleVar(value=FLIGHT_DEFAULTS["hyper_s"])
+        self.air, self.jitter, self.seed = tk.BooleanVar(), tk.BooleanVar(value=True), tk.IntVar(value=1)
+        self.flight_vars = {k: tk.DoubleVar(value=FLIGHT_DEFAULTS[k]) for k, *_ in TIMINGS}
+        self.hands = [tk.IntVar(value=k) for k in FLIGHT_DEFAULTS["hands"]]
+        self.spin = [tk.DoubleVar() for _ in range(3)]  # the spin at release, deg/s about x, y, z
+        self.engine_throttle = {e: tk.DoubleVar(value=1.0) for e in ("ee1", "ee12")}
         self.cabin_cam = tk.BooleanVar(value=True)  # the viewer watches from the cabin, turning with the plane
-        self.on_net = tk.BooleanVar()  # it starts lying on the net, no strings
         self.setup_name, self.about, self.about_text = tk.StringVar(), tk.StringVar(), ""
-        self.seq_about = tk.StringVar()  # what the picked sequence does, and which setups it was written for
-        self.spin_at_play = tk.BooleanVar()
+        self.seq_about = tk.StringVar()  # what the picked sequence does, and which setups use it
 
         left, right = ttk.Frame(root), ttk.Frame(root)
         left.grid(row=0, column=0, sticky="n")
         right.grid(row=0, column=1, sticky="n")
 
         self.section_setup(left)
-        self.section_model(left)
-        self.section_ends(left)
         self.section_sequence(left)
-        self.section_world(left)
-        self.section_spin(right)
+        self.section_engines(left)
         self.section_flight(right)
         self.section_record(right)
         self.section_readouts(right)
@@ -194,30 +100,9 @@ class Panel:
         f.columnconfigure(0, weight=1)
         self.about.set("Pick a setup and click Load (it fills everything below), then Play.")
 
-    def section_model(self, side):
-        """Model: the preset, the number of modules, the slip ring, air drag and the rod."""
-        f = self.frame("Model", side)
-        ttk.Label(f, text="Preset").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(f, textvariable=self.preset, values=list(PRESETS), state="readonly", width=12).grid(row=0, column=1)
-        ttk.Label(f, text="Modules").grid(row=0, column=2, padx=(8, 0))
-        spinbox(f, self.modules, 2, 40, 1, 4).grid(row=0, column=3)
-        ttk.Checkbutton(f, text="Slip ring", variable=self.slip).grid(row=0, column=4, padx=8, sticky="w")
-        ttk.Checkbutton(f, text="Air drag (cabin air)", variable=self.air).grid(row=1, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(f, text="Rod to grab (where: in the setup), Ø mm", variable=self.rod).grid(row=2, column=0, columnspan=4, sticky="w")
-        spinbox(f, self.rod_mm, 10, 100, 5, 4).grid(row=2, column=4, sticky="w")
-        f.columnconfigure(4, weight=1)
-
-    def section_ends(self, side):
-        """End effectors: one row per end, then the Rebuild button, which applies them and Model."""
-        f = self.frame("End effectors (a module on each end)", side)
-        self.ends = [EndBox(self, f, "ee1", "Past m1 (twist servo)"), EndBox(self, f, "ee_n", "Past the last module")]
-        self.show_ends()
-        ttk.Button(side, text="Rebuild + open viewer  (applies Model and End effectors)",
-                   command=self.open_viewer).pack(fill="x", padx=8, pady=(0, 4))
-
     def section_sequence(self, side):
-        """Fold sequence: the CSV, its timing, Play / Pause / Resume / Restart / Stop, and the countdown."""
-        f = self.frame("Fold sequence", side)
+        """Sequence: the zero-g fold sequence, the shape it's held in, its timing, and the countdown."""
+        f = self.frame("Sequence (what it does in zero g)", side)
         self.seq_box = ttk.Combobox(f, textvariable=self.seq, values=self.sequences(), width=28,
                                     postcommand=lambda: self.seq_box.configure(values=self.sequences()))
         self.seq.trace_add("write", lambda *a: self.show_seq_about())
@@ -225,86 +110,81 @@ class Panel:
         self.seq_box.grid(row=0, column=0, columnspan=4, sticky="we")
         ttk.Button(f, text="Browse...", command=self.browse).grid(row=0, column=4, sticky="we")
         ttk.Label(f, textvariable=self.seq_about, wraplength=430, justify="left").grid(row=1, column=0, columnspan=5, sticky="w")
+        shape = ttk.Frame(f)
+        shape.grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        ttk.Label(shape, text="Held in the shape of").pack(side="left", padx=(0, 4))
+        ttk.Combobox(shape, textvariable=self.start_shape, values=STARTS, state="readonly", width=22).pack(side="left")
         timing = ttk.Frame(f)
-        timing.grid(row=2, column=0, columnspan=5, sticky="w", pady=4)
+        timing.grid(row=3, column=0, columnspan=5, sticky="w", pady=4)
         for label, var, lo, hi, step, cmd in (("Move s", self.move, 0.2, 20, 0.5, None), ("Hold s", self.hold, 0, 20, 0.5, None),
                                               ("Speed x", self.speed, 0.1, 10, 0.25, self.send_speed),
                                               ("Playback x", self.playback, 0.25, 8, 0.25, self.send_playback)):
             ttk.Label(timing, text=label).pack(side="left", padx=(0, 4))
             spinbox(timing, var, lo, hi, step, 5, command=cmd).pack(side="left", padx=(0, 10))
-        for col, (label, cmd) in enumerate((("Play", self.play), ("Pause", lambda: self.send("pause")),
-                                            ("Resume", lambda: self.send("resume")), ("Restart", lambda: self.play(fresh=True)),
-                                            ("Stop", lambda: self.send("stop")))):
-            ttk.Button(f, text=label, command=cmd, width=7).grid(row=3, column=col, sticky="we")
-            f.columnconfigure(col, weight=1)  # buttons share the width evenly
         count = ttk.Frame(f)
-        count.grid(row=4, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        count.grid(row=4, column=0, columnspan=5, sticky="w")
         ttk.Label(count, text="Countdown s").pack(side="left", padx=(0, 4))
         spinbox(count, self.countdown, 0, 60, 1, 5).pack(side="left", padx=(0, 10))
-        ttk.Label(count, text="T-5 ... T-1 in the viewer before Play and Restart (0: none)",
-                  foreground="gray40").pack(side="left")
-        ttk.Label(f, text="Speed x makes the moves faster (the physics changes); Playback x only shows the "
-                          "simulation faster than real time.", wraplength=430, foreground="gray40").grid(row=5, column=0, columnspan=5, sticky="w")
+        ttk.Label(count, text="T-5 ... T-1 in the viewer before Play (0: none)", foreground="gray40").pack(side="left")
+        ttk.Label(f, text="Speed x makes the moves faster (the physics changes); Playback x only shows the simulation "
+                          "faster than real time. The shape and the hands need Rebuild.", wraplength=430,
+                  foreground="gray40").grid(row=5, column=0, columnspan=5, sticky="w")
 
-    def section_world(self, side):
-        """World: gravity, Straighten, Reset pose and Pause physics."""
-        f = self.frame("World", side)
-        ttk.Checkbutton(f, text="Gravity", variable=self.gravity, command=self.send_gravity).grid(row=0, column=0)
-        spinbox(f, self.g, 0, 30, 0.5, 5, command=self.send_gravity).grid(row=0, column=1)
-        ttk.Label(f, text="m/s²  ").grid(row=0, column=2)
-        ttk.Button(f, text="Straighten", command=lambda: self.send("straighten")).grid(row=0, column=3)
-        ttk.Button(f, text="Reset pose", command=self.reset_pose).grid(row=0, column=4, sticky="w")
-        self.physics_btn = ttk.Button(f, text="⏸  Pause physics", command=lambda: self.send("physics", run=not self.sim_running))
-        self.physics_btn.grid(row=1, column=0, columnspan=5, sticky="we", pady=(6, 0))
-        f.columnconfigure(4, weight=1)
-
-    def section_spin(self, side):
-        """Spin: a spin through the centre of mass, now or when Play starts."""
-        f = self.frame("Spin (through the centre of mass; also: leftover spin when it's let go)", side)
-        spinbox(f, self.spin_rate, -360, 360, 0.5).grid(row=0, column=0)
-        ttk.Label(f, text="deg/s about").grid(row=0, column=1, padx=(4, 4))
-        ttk.Combobox(f, textvariable=self.spin_axis, values=SPIN_AXES, state="readonly", width=15).grid(row=0, column=2)
-        ttk.Button(f, text="Spin", command=lambda: self.send("spin", rate=self.spin_rate.get(),
-                                                             axis=self.axis())).grid(row=0, column=3, padx=(6, 0))
-        ttk.Button(f, text="Stop spin", command=lambda: self.send("spin", rate=0.0, axis="all")).grid(row=0, column=4, padx=6)
-        ttk.Checkbutton(f, text="Also spin like this when Play starts (the spin at release)",
-                        variable=self.spin_at_play).grid(row=1, column=0, columnspan=5, sticky="w", pady=(4, 0))
+    def section_engines(self, side):
+        """Engines: fire either plasma engine now, at a throttle."""
+        f = self.frame("Engines (push along the chain, into it)", side)
+        for row, (end, name) in enumerate((("ee1", "Bottom engine (on m1)"), ("ee12", "Top engine (m12)"))):
+            ttk.Label(f, text=name, width=22).grid(row=row, column=0, sticky="w")
+            ttk.Label(f, text="throttle").grid(row=row, column=1)
+            spinbox(f, self.engine_throttle[end], 0, 1, 0.1, 4).grid(row=row, column=2, padx=4)
+            ttk.Button(f, text="Fire", width=5, command=lambda e=end: self.fire(e)).grid(row=row, column=3)
+            ttk.Button(f, text="Off", width=5, command=lambda e=end: self.send("engine", end=e, throttle=0.0)).grid(row=row, column=4)
 
     def section_flight(self, side):
-        """Flight: the box, the strings, the parabola's timing, flying it by hand, and the camera."""
-        f = self.frame("Flight: the box on the plane, and one parabola (Novespace A310)", side)
-        box = ttk.Frame(f)
-        box.grid(row=0, column=0, sticky="w")
-        ttk.Checkbutton(box, text="In the flight box, m:", variable=self.box_on).pack(side="left")
-        for label, var in zip(("along", "across", "high"), self.box_m):
-            ttk.Label(box, text=label).pack(side="left", padx=(6, 2))
-            spinbox(box, var, 0.3, 5, 0.1, 4).pack(side="left")
-        held = ttk.Frame(f)
-        held.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Label(held, text="Strings hold modules").pack(side="left")
-        ttk.Entry(held, textvariable=self.strings_text, width=11).pack(side="left", padx=4)
-        ttk.Label(held, text="1.8 g phases, s").pack(side="left", padx=(6, 2))
-        spinbox(held, self.hyper, 7, 60, 1, 4).pack(side="left")
-        ttk.Checkbutton(held, text="g-jitter", variable=self.jitter).pack(side="left", padx=(8, 0))
-        ttk.Checkbutton(held, text="or starts on the net", variable=self.on_net).pack(side="left", padx=(8, 0))
-        times = ttk.Frame(f)
-        times.grid(row=2, column=0, sticky="w", pady=(4, 0))
-        ttk.Label(times, text="Let go at T+").pack(side="left")
-        spinbox(times, self.release, 0, 20, 0.5, 4).pack(side="left")
-        ttk.Label(times, text="s, sequence at T+").pack(side="left", padx=(4, 0))
-        spinbox(times, self.start, 0, 20, 0.5, 4).pack(side="left")
-        ttk.Label(times, text="s (T+0: zero g begins)").pack(side="left", padx=(4, 0))
+        """Flight: every number of the parabola, how it's held and let go, Play, by hand, and the camera."""
+        f = self.frame("Flight: one parabola on the A310, in our bay", side)
+        grid = ttk.Frame(f)
+        grid.grid(row=0, column=0, sticky="w")
+        for k, (key, label, lo, hi, step) in enumerate(TIMINGS):
+            r, c = divmod(k, 3)
+            ttk.Label(grid, text=label).grid(row=r, column=2 * c, sticky="e", padx=(6 if c else 0, 2))
+            spinbox(grid, self.flight_vars[key], lo, hi, step, 5).grid(row=r, column=2 * c + 1, sticky="w")
+        more = ttk.Frame(f)
+        more.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Checkbutton(more, text="g-jitter, seed", variable=self.jitter).pack(side="left")
+        spinbox(more, self.seed, 1, 999, 1, 4).pack(side="left", padx=(2, 10))
+        ttk.Label(more, text="Hands hold m").pack(side="left")
+        spinbox(more, self.hands[0], 1, 11, 1, 3).pack(side="left")
+        ttk.Label(more, text="and m").pack(side="left")
+        spinbox(more, self.hands[1], 1, 11, 1, 3).pack(side="left")
+        ttk.Checkbutton(more, text="Air drag", variable=self.air).pack(side="left", padx=(10, 0))
+        spin = ttk.Frame(f)
+        spin.grid(row=2, column=0, sticky="w", pady=(4, 0))
+        ttk.Label(spin, text="Spin at release, deg/s about x").pack(side="left")
+        for k, axis in enumerate("xyz"):
+            if k:
+                ttk.Label(spin, text=axis).pack(side="left", padx=(4, 0))
+            spinbox(spin, self.spin[k], -30, 30, 0.5, 5).pack(side="left", padx=(2, 0))
+        go = ttk.Frame(f)
+        go.grid(row=3, column=0, sticky="we", pady=(6, 0))
+        for label, cmd in (("▶  Play", self.play), ("Pause", lambda: self.send("pause")), ("Resume", lambda: self.send("resume")),
+                           ("Stop", lambda: self.send("stop")), ("Reset pose", self.reset_pose)):
+            ttk.Button(go, text=label, command=cmd).pack(side="left", fill="x", expand=True)
         hand = ttk.Frame(f)
-        hand.grid(row=3, column=0, sticky="we", pady=(6, 0))
+        hand.grid(row=4, column=0, sticky="we", pady=(4, 0))
         ttk.Button(hand, text="✈  Start the parabola (by hand)", command=lambda: self.fly(manual=True)).pack(side="left", fill="x", expand=True)
-        ttk.Button(hand, text="✂  Let go of the strings", command=lambda: self.send("release")).pack(side="left", fill="x", expand=True)
-        ttk.Checkbutton(f, text="Camera turns with the plane (untick: watch the box pitch from outside)", variable=self.cabin_cam,
-                        command=self.send_camera).grid(row=4, column=0, sticky="w", pady=(4, 0))
-        ttk.Label(f, text="In the box, Play flies the whole parabola by itself: 1 g, the 1.8 g pull-up (held by the strings, "
-                          "the plane pitching up), zero g (let go, then the sequence), the pull-out onto the net. By hand: "
-                          "Start the parabola, Let go when you like, then Play the sequence, or drive it with the keys. "
-                          "The box and the strings need Rebuild; the times apply at Play.", wraplength=470,
-                  foreground="gray40").grid(row=5, column=0, sticky="w", pady=(4, 0))
+        ttk.Button(hand, text="✋  Let go now", command=lambda: self.send("release")).pack(side="left", fill="x", expand=True)
+        self.physics_btn = ttk.Button(hand, text="⏸  Pause physics", command=lambda: self.send("physics", run=not self.sim_running))
+        self.physics_btn.pack(side="left", fill="x", expand=True)
+        ttk.Checkbutton(f, text="Camera turns with the plane (untick: watch the cabin pitch from outside)",
+                        variable=self.cabin_cam, command=self.send_camera).grid(row=5, column=0, sticky="w", pady=(4, 0))
+        ttk.Button(f, text="Rebuild + open viewer  (applies the shape, hands, roll and air drag)",
+                   command=self.open_viewer).grid(row=6, column=0, sticky="we", pady=(4, 0))
+        ttk.Label(f, text="Play flies the whole parabola: on the padding in its shape, the crew member lying beside it, "
+                          "through level flight and the pull-up; at zero g (T+0) they stand up with it, let go in the "
+                          "middle of the bay at T+, and fade out; the sequence, limp in the pull-out, onto the padding. By "
+                          "hand: Start the parabola, Let go when you like, then Play the sequence. The numbers apply at "
+                          "Play.", wraplength=470, foreground="gray40").grid(row=7, column=0, sticky="w", pady=(4, 0))
 
     def section_record(self, side):
         """Record: the log, a screenshot, and this folder in Finder."""
@@ -325,7 +205,7 @@ class Panel:
         return sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(SETUP_DIR, "*.toml")))
 
     def show_about(self, note=""):
-        """The picked setup's line on what it shows, and what's in it (its world, chain and end effectors)."""
+        """The picked setup's line on what it shows, and what's in it (its flight and how it starts)."""
         path = os.path.join(SETUP_DIR, self.setup_name.get() + ".toml")
         self.about_text = setup_file.about(path) if os.path.exists(path) else ""
         try:
@@ -335,54 +215,30 @@ class Panel:
         self.about.set("\n".join(x for x in (self.about_text or "(no line saying what it shows)", inside, note) if x))
 
     def show_seq_about(self):
-        """The picked sequence's first line, and the setups that use it: a sequence is only the moves, so one written
-        for a setup (the pole climb's pole, the walk's suction cups) needs that setup loaded."""
+        """The picked sequence's first line, and the setups that use it."""
         path = os.path.join(SEQ_DIR, self.seq.get())
         if not self.seq.get() or not os.path.isfile(path):
             self.seq_about.set("")
             return
         used = setup_file.users(path)
         self.seq_about.set("\n".join(x for x in (setup_file.about(path), f"Used by setups: {', '.join(used)} (Load one for "
-                                                  "its world and end effectors)" if used else "No setup uses it.") if x))
-
-    def show_ends(self):
-        if hasattr(self, "ends"):
-            for box in self.ends:
-                box.show(other_placed=self.ends[0].placed())
-
-    def axis(self):
-        """The Spin box's axis, as the viewer takes it: the letter before ")" in the choice (x, y or z)."""
-        return self.spin_axis.get()[-2]
-
-    def spin_vector(self):
-        """The spin a take gives at Play (in the flight box, as the strings let go), [x, y, z] deg/s: the Spin box's
-        rate about its axis if "Also spin like this when Play starts" is ticked, else none."""
-        spin = [0.0, 0.0, 0.0]
-        if self.spin_at_play.get():
-            spin["xyz".index(self.axis())] = float(self.spin_rate.get())
-        return spin
+                                                  "its flight)" if used else "No setup uses it.") if x))
 
     def current(self):
         """The loaded setup with every field of this window laid over it."""
-        s, seq, spin = copy.deepcopy(self.loaded), self.seq.get(), self.spin_vector()
+        s, seq = copy.deepcopy(self.loaded), self.seq.get()
+        shape = self.start_shape.get()
         s.update(sequence=os.path.join(SEQ_DIR, seq) if seq else "", move_s=float(self.move.get()),
                  hold_s=float(self.hold.get()), speed=float(self.speed.get()), playback=float(self.playback.get()),
-                 gravity_m_s2=float(self.g.get()) if self.gravity.get() else 0.0, spin_deg_s=spin, air=self.air.get(),
-                 preset=self.preset.get(), modules=int(self.modules.get()), slip_ring=self.slip.get(),
-                 rod={**(s["rod"] or ROD), "diameter_mm": float(self.rod_mm.get())} if self.rod.get() else {},
-                 ee1=self.ends[0].get(s["ee1"]), ee_n=self.ends[1].get(s["ee_n"]),
-                 flight={**FLIGHT_DEFAULTS, **s["flight"], **self.flight_fields()} if self.box_on.get() else {})
+                 spin_deg_s=[float(v.get()) for v in self.spin], air=self.air.get(),
+                 start_pose=[] if shape == STARTS[0] else [0.0] * 24 if shape == STARTS[1] else s["start_pose"],
+                 flight={**FLIGHT_DEFAULTS, **s["flight"], **self.flight_fields()})
         return s
 
     def flight_fields(self):
-        """The Flight box's fields, as a setup's [flight] entries (raises ValueError on a string list it can't read)."""
-        try:
-            strings = sorted(int(x) for x in self.strings_text.get().replace(",", " ").split())
-        except ValueError:
-            raise ValueError(f"Strings hold modules: {self.strings_text.get()!r}: module numbers, e.g. 1 5 8 12") from None
-        return dict(box_m=[float(v.get()) for v in self.box_m], strings=[] if self.on_net.get() else strings,
-                    on_net=self.on_net.get(), release_s=float(self.release.get()),
-                    start_s=float(self.start.get()), hyper_s=float(self.hyper.get()), jitter=self.jitter.get())
+        """The Flight section's fields, as a setup's [flight] entries."""
+        f = {k: float(v.get()) for k, v in self.flight_vars.items()}
+        return dict(f, jitter=self.jitter.get(), seed=int(self.seed.get()), hands=sorted(int(v.get()) for v in self.hands))
 
     def load_setup(self):
         """Fill every field from the picked setup, then rebuild and open the viewer. False if it couldn't."""
@@ -394,30 +250,19 @@ class Panel:
         except (OSError, ValueError) as e:  # a TOML syntax error is a ValueError too
             self.about.set(f"Can't load it: {e}")
             return False
-        self.loaded = s
-        self.preset.set(s["preset"]), self.modules.set(s["modules"]), self.slip.set(s["slip_ring"])
-        self.air.set(s["air"]), self.rod.set(bool(s["rod"])), self.box_on.set(bool(s["flight"]))
-        f = {**FLIGHT_DEFAULTS, "strings": default_strings(s["modules"]), **s["flight"]}
-        for var, x in zip(self.box_m, f["box_m"]):
+        self.loaded, f = s, s["flight"]
+        self.air.set(s["air"]), self.jitter.set(f["jitter"]), self.seed.set(f["seed"])
+        for k, var in self.flight_vars.items():
+            var.set(f[k])
+        for var, k in zip(self.hands, f["hands"]):
+            var.set(k)
+        for var, x in zip(self.spin, s["spin_deg_s"]):
             var.set(x)
-        self.strings_text.set(" ".join(map(str, f["strings"] or default_strings(s["modules"])))), self.jitter.set(f["jitter"])
-        self.on_net.set(f["on_net"])
-        self.release.set(f["release_s"]), self.start.set(f["start_s"]), self.hyper.set(f["hyper_s"])
-        if s["rod"]:
-            self.rod_mm.set(s["rod"]["diameter_mm"])
-        self.ends[0].set(s["ee1"]), self.ends[1].set(s["ee_n"])
+        self.start_shape.set(STARTS[2] if s["start_pose"] else STARTS[0])
         seq = s["sequence"]
         self.seq.set(os.path.basename(seq) if os.path.dirname(seq) == SEQ_DIR else seq)
         self.move.set(s["move_s"]), self.hold.set(s["hold_s"]), self.speed.set(s["speed"]), self.playback.set(s["playback"])
-        self.gravity.set(s["gravity_m_s2"] > 0)
-        if s["gravity_m_s2"] > 0:
-            self.g.set(s["gravity_m_s2"])
-        rate, axis, warning = setup_file.single_axis_spin(s["spin_deg_s"])
-        self.spin_at_play.set(rate != 0)
-        if rate:
-            self.spin_rate.set(rate)
-            self.spin_axis.set(next(a for a in SPIN_AXES if a[-2] == axis))
-        self.show_about(warning)
+        self.show_about()
         return self.open_viewer()
 
     def save_setup(self):
@@ -450,13 +295,12 @@ class Panel:
         """Write the current settings to panel_setup.toml and (re)start the viewer from it."""
         try:
             setup_file.save(PANEL_SETUP, self.current(), "What the control window last opened the viewer with.")
-            built = setup_file.load(PANEL_SETUP)
+            setup_file.load(PANEL_SETUP)  # say so now if the viewer would refuse it
         except (tk.TclError, ValueError, OSError) as e:
             self.about.set(f"Can't open the viewer with these settings: {e}")
             return False
         self.logging.set(False)
         self.played, self.manual = False, False
-        self.loaded_flight = bool(built["flight"])  # what the viewer was built with
         self.link.open(PANEL_SETUP)
         self.status.set("starting the viewer...")
         return True
@@ -466,42 +310,42 @@ class Panel:
             self.status.set("viewer not connected: click 'Rebuild + open viewer'")
 
     def play(self, fresh=False):
-        """Play the sequence (in the flight box: fly the parabola). A second take (or Restart) starts again from the start
-        pose, so every take is the same."""
-        if self.loaded_flight and not self.manual:
+        """Fly the parabola (every take from the start, so every take is the same). By hand, mid-parabola: play the
+        sequence now, from where it is."""
+        if not self.manual:
             return self.fly()
         path = self.seq.get()
         if not path:
             self.status.set("pick a fold sequence first")
             return
-        if (fresh or self.played) and not self.manual:  # by hand, mid-parabola: play it now, from where it is
-            self.send("reset")
-        self.played = True
-        self.start_take(countdown=not self.manual)  # by hand, mid-flight: no countdown, which would hold the physics
-        if self.spin_at_play.get() and not self.manual:  # by hand, the spin comes with Let go instead
-            self.send("spin", rate=self.spin_rate.get(), axis=self.axis())
+        self.start_take(countdown=False)  # mid-flight: no countdown, which would hold the physics
         self.send("play", file=os.path.join(SEQ_DIR, path), move=self.move.get(), hold=self.hold.get())  # abs path stays
 
     def fly(self, manual=False):
-        """Fly one parabola: a fresh start (held by the strings), the countdown, then the viewer runs it all. By hand
-        (manual): no sequence, and the strings hold until Let go."""
-        if not self.loaded_flight:
-            self.status.set("the viewer has no flight box: tick 'In the flight box', then 'Rebuild + open viewer'")
-            return
+        """Fly one parabola: a fresh start (held by the crew member), the countdown, then the viewer runs it all, with
+        this window's numbers. By hand (manual): no sequence, and it's held until Let go."""
         try:
             f = self.flight_fields()
-        except (ValueError, tk.TclError) as e:
-            self.status.set(str(e))
+            spin = [float(v.get()) for v in self.spin]
+            setup_file.read_flight("the Flight section", f, setup_file.N_MODULES)  # the same rules as a setup file
+        except (ValueError, tk.TclError) as e:  # a box holding something that isn't a number, or a timeline that can't fly
+            self.status.set(f"check the Flight numbers: {e}")
             return
         self.manual = manual
-        spin = self.spin_vector()  # in the box, the spin is added as the strings let go
         self.send("reset")
         self.played = True
         self.start_take()
         seq = self.seq.get()
+        timing = {k: v for k, v in f.items() if k not in ("hands", "roll_deg")}  # those two are the model's: Rebuild
         self.send("fly", file=os.path.join(SEQ_DIR, seq) if seq and not manual else "", move=self.move.get(),
-                  hold=self.hold.get(), release=f["release_s"], start=f["start_s"], hyper=f["hyper_s"], jitter=f["jitter"],
-                  spin=spin, manual=manual)
+                  hold=self.hold.get(), manual=manual, spin=spin, **timing)
+
+    def fire(self, end):
+        """Fire one engine now at its throttle (Off stops it; Stop and Pause stop both)."""
+        try:
+            self.send("engine", end=end, throttle=float(self.engine_throttle[end].get()))
+        except tk.TclError:
+            self.status.set("the throttle box needs a number from 0 to 1")
 
     def start_take(self, countdown=True):
         """How every take starts: the speed, the playback rate, then the countdown (unless Countdown s is 0), during
@@ -520,8 +364,7 @@ class Panel:
         self.played, self.manual = False, False
 
     def send_camera(self):
-        if self.loaded_flight:
-            self.send("camera", cabin=self.cabin_cam.get())
+        self.send("camera", cabin=self.cabin_cam.get())
 
     def send_speed(self):
         self.send("speed", value=self.speed.get())
@@ -532,9 +375,6 @@ class Panel:
         except tk.TclError:  # the box is being typed into
             pass
 
-    def send_gravity(self):
-        self.send("gravity", g=self.g.get() if self.gravity.get() else 0.0)
-
     def poll(self):
         """Every 100 ms: accept the viewer's connection, read its readouts, notice if it was closed."""
         connected, info, closed = self.link.poll()
@@ -542,7 +382,7 @@ class Panel:
             self.send_playback()
             self.send_camera()
         if info:
-            self.status.set("\n".join(f"{k:<11}{v}" for k, v in info.items()))
+            self.status.set(readout_text(info))
             # by hand while the viewer says so: it has a "by hand" line only while a parabola started by hand is flying,
             # so not during its countdown (which reads "not flying") and not once it's over or stopped
             self.manual = "by hand" in info

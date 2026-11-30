@@ -1,4 +1,4 @@
-"""Section 8: offscreen renders into renders/."""
+"""Section 7: offscreen renders into renders/."""
 import math
 import os
 
@@ -9,7 +9,7 @@ from checks.common import load, render, HERE, FOLD_SEQ
 
 
 def renders():
-    print("8. renders")
+    print("7. renders")
     os.makedirs(f"{HERE}/renders", exist_ok=True)
     ax = "".join(f'<geom type="cylinder" fromto="{a}" size="0.0008" rgba="{c}" contype="0" conaffinity="0"/>'
                  for a, c in (("-0.09 0 0 0.09 0 0", "1 0.1 0.1 1"), ("0 0 -0.09 0 0 0.12", "0.1 0.8 0.1 1")))
@@ -34,10 +34,6 @@ def renders():
     keys = read_sequence(FOLD_SEQ, m)
     for t_snap, name in ((4.9, "fold_L"), (12.9, "fold_zigzag")):
         while d.time < t_snap:
-            d.ctrl[:] = target(keys, d.time, 3, 1)
+            d.ctrl[:len(keys[0])] = target(keys, d.time, 3, 1)
             mujoco.mj_step(m, d, nstep=20)
         render(m, d, f"{HERE}/renders/{name}.png", views, d.subtree_com[1], 2.2, (1000, 700))
-    m, d = load()
-    m.opt.gravity[:] = (0, 0, -9.81)
-    mujoco.mj_step(m, d, nstep=round(15 / m.opt.timestep))
-    render(m, d, f"{HERE}/renders/gravity_drop.png", [(135, -25), (90, -10)], d.subtree_com[1], 2.2, (1000, 700))

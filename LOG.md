@@ -3,6 +3,29 @@
 Newest first. This file covers root files, `sequences/`, `experiments/` and `docs/`. Each area has its own `LOG.md`.
 The format is in the root `AGENTS.md`.
 
+## 2026-11-29 · Wesley (Claude Code)
+- **Shared facts changed: the chain is the V8.2 module with a plasma engine at each end** (root `AGENTS.md`): eleven
+  modules m1–m11, Ø80 mm shells at 80 mm spacing; the bottom engine (`ee1`, no servo) on m1's yaw servo, the top one
+  in module 12's place on its own servo `m12_yaw`; 23 joints. Details: `hardware/LOG.md`, `simulation/LOG.md`.
+- **For software:** the 24 sequence columns don't change (`m1_yaw` turns the bottom engine, `m12_yaw` the top one,
+  `m12_pitch` stays 0). The only end columns now are `ee1_n0` and `ee12_n0` (each engine's throttle, 0–1); grip and
+  side-thruster columns are gone. The sim's log adds `ee1_thrust_N, ee12_thrust_N`, then in the bay `g_x, g_y, g_z,
+  bay_gap_mm, hold_N` (was `box_gap_mm, string_N`). `spec.toml` has `[engine] thrust_N` and the engines' masses.
+- **`sequences/`:** removed `pole_climb`, `inchworm_walk` and `stand_out` (they needed something to hold on to; kept
+  on the local branch `sim/grabbing-archive`); `README.md` describes the flight every run now flies and the engine
+  columns.
+- **`experiments/`:** `README.md` says what the sim does now; `findings.md` says every finding was measured on an older
+  chain (and the box ones in the old flight box), with the ones re-run on V8.2; `flight_space.md` notes the box is
+  superseded by the bay.
+- **Checked:** `simulation/verify.py` ALL CHECKS PASSED.
+
+## 2026-11-29 · Wesley (Claude Code)
+- **`docs/design/2026-11-29-a310-test-area.html`:** a draft mock-up of the A310 ZERO-G test area for the Rhino model,
+  with a plan, a section, the stud detail, a bay of nets like the in-flight photo, a list of components and the open
+  questions. It comes from ITF pages 7, 9 and 22 plus `experiments/flight_space.md`. Each number is marked as printed
+  in the ITF, read off a figure, seen in the photo, or a placeholder. Nothing is modelled yet.
+- **Checked:** rendered in Chrome and looked over each sheet. No sim or spec change.
+
 ## 2026-11-21 · Wesley (Claude Code)
 - **Shared facts changed: the robot is the 7 cm SCS0009 build** (root `AGENTS.md`): spacing 70 mm, shell Ø70 mm,
   pitch ±119°, SCS0009 servos, and ee1 (a module with no servos, on m1's yaw servo) is part of the build, so it has 23

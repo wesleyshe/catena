@@ -21,8 +21,8 @@ def check(ok, msg):
         failures.append(msg)
 
 
-def load(preset="original14", n=12, slip_ring=False, **opts):
-    m = load_model(preset=preset, n=n, slip_ring=slip_ring, **opts)
+def load(**opts):
+    m = load_model(**opts)
     return m, mujoco.MjData(m)
 
 

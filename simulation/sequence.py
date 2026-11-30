@@ -10,7 +10,7 @@ import mujoco
 import numpy as np
 
 LOG_DT = 0.01       # seconds between log rows and between sequence target updates
-EE_COLUMN = re.compile(r"(ee\d+)_(grip|n[0-4])$")  # end-effector columns in a sequence CSV
+EE_COLUMN = re.compile(r"(ee1|ee12)_(n0)$")  # engine throttle columns in a sequence CSV (bottom, top engine)
 
 
 def actuator(model, name):
@@ -27,10 +27,21 @@ def joint_servos(model):
     return int(np.sum(model.actuator_trntype == mujoco.mjtTrn.mjTRN_JOINT))
 
 
+def angles_row(angles, model):
+    """One row of 24 angles (deg, in the CSV's column order) as joint-servo targets (rad): a setup's start_pose."""
+    nj, q = joint_servos(model), np.zeros(joint_servos(model))
+    names = [f"m{i}_{j}" for i in range(1, modules(model) + 1) for j in ("yaw", "pitch")]
+    for name, val in zip(names, angles):
+        a = actuator(model, name)
+        if 0 <= a < nj:
+            q[a] = math.radians(val)
+    return q
+
+
 def read_sequence(path, model):
     """Keyframes from a CSV as joint-servo targets (rad). Columns are degrees in the order m1_yaw, m1_pitch, ...,
     mN_yaw, mN_pitch; an optional header row names them. mN_pitch has no servo, nor has m1_yaw without ee1: ignored.
-    End-effector columns (ee1_grip, ...) are read_ee's."""
+    Engine columns (ee1_n0, ee12_n0) are read_ee's."""
     names, rows = csv_rows(path, modules(model))
     nj = joint_servos(model)
     keys = []
@@ -64,8 +75,8 @@ def csv_rows(path, n):
 
 
 def read_ee(path, model):
-    """A sequence's end-effector columns, {"ee1_grip": array per row, ...}: grip 1 = hold, 0 = let go (anchor, suction);
-    n0-n4 = nozzle throttle 0-1 (thruster). A column the model can't act on is dropped with one warning."""
+    """A sequence's engine columns, {"ee1_n0": array per row, ...}: throttle 0-1 of the bottom (ee1) or top (ee12)
+    engine. A column the model can't act on is dropped with one warning."""
     names, rows = csv_rows(path, modules(model))
     out = {}
     for k, name in enumerate(names):
@@ -73,12 +84,11 @@ def read_ee(path, model):
         if not found:
             continue
         end, what = found.groups()
-        able = (mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_EQUALITY, f"{end}_clamp") >= 0 or actuator(model, f"{end}_suck") >= 0
-                if what == "grip" else actuator(model, f"{end}_{what}") >= 0)
+        able = actuator(model, f"{end}_{what}") >= 0
         if able:
             out[name] = np.array([float(r[k]) for r in rows])
         else:
-            print(f"warning: {name}: there's no {'anchor or suction cup' if what == 'grip' else 'thruster'} on {end}, ignoring it")
+            print(f"warning: {name}: this model has no engine {end}, ignoring it")
     return out
 
 

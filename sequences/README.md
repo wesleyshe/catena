@@ -4,67 +4,57 @@ A fold sequence is a scripted move: a CSV of joint angles, one keyframe per row.
 the robot software should read the same format, so one file runs in both.
 
 **A sequence is only the moves.** Everything else about a run is in a *setup file* (`../simulation/setups/`): the
-timing, gravity, a rod or pole, the end effectors and where they start, the spin at release. So some sequences play on
-the bare chain anywhere, and others only make sense with the setup they were written for. For example, the pole in the
-pole climb is the `[rod]` table of the pole-climb setup, not part of `pole_climb.csv`; play the CSV on its own and the
-chain just coils up in mid-air. In the control window, picking a sequence shows which setups use it.
+timing, the shape it starts in, the flight's timeline, the spin at release, the engines' thrust. In the control window,
+picking a sequence shows which setups use it.
 
-A setup with a `[flight]` table flies them as they'll fly: in the box on the plane, held by strings (or an anchor) through the 1.8 g
-pull-up, let go about 1 s into zero g, the sequence starting at T+1.5 s, the pull-out dropping the chain on the net. So
-a sequence has about 20 s (`parabola_s` is 22 s), and sequences are angles, so they play on any module size.
+Every run in the sim flies one A310 parabola: the chain lies on the padding through the 1.8 g pull-up, a crew member
+stands up with it at zero g and lets it go in the middle of the bay (at T+2.5 s by default), the sequence starts at
+T+3 s, and the pull-out drops it on the padding. So a sequence has about 19 s of the 22 s of zero g (every one of these
+times is a setting in the setup's `[flight]`). Sequences are angles, so they play on any module size.
 
-The class demos (21 setups, and the 8 sequences only they used: `arm_reach`, `arm_let_go`, `thrust_*` ×4,
-`walk_let_go`, `rod_crawl`) are on branch `sim/demos-14cm`. The setup names below are from there; on `main`,
-`verify.py` flies `1a_turn` and `4a_walk` from `simulation/checks/setups/`.
+The class demos (setups, and the sequences only they used) are on branch `sim/demos-14cm`, and the sequences that
+needed something to hold on to (`stand_out`, `inchworm_walk`, `pole_climb`) on the local branch `sim/grabbing-archive`.
+On `main`, `verify.py` flies `1a_turn` from `simulation/checks/setups/`.
 
-### Bare chain: these play with any setup
 | File | What it does | Setups that use it |
 |---|---|---|
-| `fold_sequence.csv` | Straight → L → straight → zig-zag → straight. `verify.py` uses it, so don't change it without re-running the checks. | `6a_skater`; `verify.py` |
-| `reorient_loop.csv` | Turns the whole chain about 30° with no push: 4 shape loops that each end straight, keeping angular momentum at 0 (the "falling cat"). At default timing this takes 65 s. At `--speed 4` it takes 16 s, fitting one parabola: it turns about 31°, with servos peaking at 1.28 of 1.5 N·m. | `1a_turn`, `1b_from_net`, `1c_spin_*`, `1e_turn_across` (at flight timing, move 1 s, hold 0.25 s) |
-| `roll_loop.csv` | Rolls the whole chain about its own long axis with no push: 2 loops of an m4 pitch fold plus an m8 twist (a 3D "falling cat"), about 64° in total. Default timing takes 33 s; `--speed 2` fits one parabola (16.5 s, 63.4°). Reverse the steps to roll the other way. | `1d_roll` |
-
-### Written for a setup: they need its end effectors or world
-| File | Setup | Needs | What it does |
-|---|---|---|---|
-| `stand_out.csv` | `2b_stall_*`; `simulation/stall_sweep.py` | an anchor on ee1, on a wall, pitch axes level (the 2b setups fly it in 0 g, Moon and Mars parabolas and at 1 g) | Hanging from m1_pitch (−90°), told to stand straight out; how far it gets at each gravity is the stall limit (also `simulation/stall_sweep.py`). 20 s at move 4 s, hold 4 s. |
-| `inchworm_walk.csv` | `4a_walk` (in `verify.py`) | suction cups on both ends, ee1 on a flat surface (in 4a, a deck laid across the box over the net) | An inchworm walk: a foot lets go only when the other holds; each landing foot is aimed 15 mm into the floor so its cup presses on. About 0.56 m per step; 19 s at move 0.9 s, hold 0.35 s. |
-| `pole_climb.csv` | `5a_pole_climb`; `verify.py` 13 | a pole sized to the modules (Ø100 mm for 14 cm, Ø61 mm for 8.5 cm), the chain starting wrapped round it (`[rod] wrap_m`) | The bare chain climbs the pole like a snake: three zones of four modules, the ends grip by squeezing while the middle stretches and shortens. Row 0 is the coil touching the pole all round. Written by `simulation/pole_climb_design.py`. About 13 cm per step, ~39 cm in 19.3 s at move 0.7 s, hold 0.3 s. |
+| `fold_sequence.csv` | Straight → L → straight → zig-zag → straight. `verify.py` uses it, so don't change it without re-running the checks. | `verify.py` |
+| `reorient_loop.csv` | Turns the whole chain with no push: 4 shape loops that each end straight, keeping angular momentum at 0 (the "falling cat"). At default timing this takes 65 s; at move 1 s, hold 0.25 s it fits one parabola. The V8.2 chain with its engines turns −39.1° let go at rest (`verify.py` section 10). | `1a_turn` (`verify.py`) |
+| `roll_loop.csv` | Rolls the whole chain about its own long axis with no push: 2 loops of an m4 pitch fold plus an m8 twist (a 3D "falling cat"), about 64° on the 14 cm chain (not re-run on V8.2). Default timing takes 33 s; `--speed 2` fits one parabola. Reverse the steps to roll the other way. | |
 
 **Adding one:** put the CSV here and say what it does in its first `#` line (the control window shows that line). If
-it needs end effectors or a world, save a setup for it too (see "Make your own run" in `../simulation/README.md`) and
-add a row to the second table. The control window lists every `.csv` in this folder.
+it needs a particular start shape or timeline, save a setup for it too (see `../simulation/README.md`). The control
+window lists every `.csv` in this folder.
 
 ## Format
 - **Angles:** each row is one keyframe of 24 angles in **degrees**, in the order
   `m1_yaw, m1_pitch, m2_yaw, m2_pitch, …, m12_yaw, m12_pitch`.
 - **Header and comments:** a header row naming the columns is optional. Lines starting with `#` are skipped, so use
   them to say what the sequence does.
-- **Columns with no servo:** `m12_pitch`, and `m1_yaw` unless the chain has an end effector past m1. Keep them at 0;
-  the sim warns if they aren't.
-- **`m1_yaw` with an end effector past m1** drives that end effector's twist servo (±150°). Positive turns the m12 side
-  the same way as every other yaw. Sequences written for the bare chain leave it at 0, so they still work.
-- **End-effector columns** (optional, after the 24 joint columns; the file must have a header row):
-  - `ee1_grip`, `ee12_grip`: 1 = hold (an anchor or suction cup grabs whatever fixed thing it touches), 0 = let go.
-  - `ee1_n0` … `ee1_n4`, `ee12_n0` … `ee12_n4`: thruster nozzles, throttle 0–1. n0 blows out of the end along the
-    chain; n1–n4 blow out sideways along the end module's +x, +y, −x, −y. Each pushes the opposite way.
+- **The ends are the plasma engines:**
+  - `m1_yaw` turns the bottom engine on m1's yaw servo (±150°). Positive turns the m12 side the same way as every
+    other yaw.
+  - `m12_yaw` turns the top engine on its own servo.
+  - `m12_pitch` has no servo: keep it at 0 (the sim warns if it isn't).
+  - Sequences written before the engines leave `m1_yaw` at 0, so they still work.
+- **Engine columns** (optional, after the 24 joint columns; the file must have a header row):
+  - `ee1_n0` (the bottom engine) and `ee12_n0` (the top one): throttle 0–1. Each pushes along the chain, away from its
+    nozzle at the chain's end.
   - A row's values apply from the start of that row's hold (when the joints have arrived) until the next row's hold.
-    They don't ease. A missing column leaves that end as it started; a column for an end that can't do it is ignored
-    with a warning.
-  - The robot software should read the same columns as end-effector commands.
+    They don't ease. A missing column leaves that engine as it started.
+  - The robot software should read the same columns as engine commands.
 - **Ranges:** pitch ±119° and yaw ±150° (`hardware/spec.toml`). The sim clamps targets to these.
 - **Playback:** the sim holds each row for `hold` seconds, then eases to the next over `move` seconds with a cosine
   profile. The defaults are `move` 3 s and `hold` 1 s, set by `--move` and `--hold` or in the control window. Targets
   update every 10 ms, like commands on a servo bus.
 - **Speed:** `--speed 4` (or **Speed x** in the control window) plays the whole sequence 4× faster.
-- **Flight sequences** must fit one parabola, about 22 s (`parabola_s` in `../hardware/spec.toml`), less the time
-  before the chain is let go (`release_s` in a setup's `[flight]`). The sim flags
-  longer ones. Faster than about 3 s per loop the servos can't keep up, and the result changes; see
-  `../experiments/findings.md`.
+- **Flight sequences** must fit what's left of zero g after the sequence starts: `zero_g_s` (22 s) less `start_s`
+  (3 s) in a setup's `[flight]`. The pull-out turns the servos off wherever the sequence has got to. Faster than about
+  3 s per loop the servos can't keep up, and the result changes; see `../experiments/findings.md`.
 
 ## Try one
 ```bash
 cd simulation
 .venv/bin/python play.py --seq ../sequences/fold_sequence.csv --headless --log logs/fold.csv
 ```
-Or double-click `simulation/Chain Sim.command`, pick the file under **Fold sequence**, and press **Play**.
+Or double-click `simulation/Chain Sim.command`, pick the file under **Sequence**, and press **Play**.

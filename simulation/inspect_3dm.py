@@ -1,6 +1,6 @@
 """Print a summary of a .3dm file: units, layers, objects, colours, geometry types, bounding boxes.
 Bounding boxes come from the stored render meshes (tight); Rhino's own quick boxes can be much larger.
-Usage: .venv/bin/python inspect_3dm.py ["../hardware/cad/7cm module.3dm"]
+Usage: .venv/bin/python inspect_3dm.py ["../hardware/cad/V8.2 module and engines.3dm"]
 """
 import os
 import sys

@@ -1,5 +1,9 @@
 # Flight space: how big a box fits (Novespace A310 ZERO-G)
 
+**Superseded 2026-11-29 for the sim:** the acrylic box with strings and a net below was replaced by our bay on the plane
+(`../hardware/cad/a310 bay.3dm`, `../docs/design/2026-11-29-a310-test-area.html`): a 2 m bay with nets on three sides,
+corner posts and extra padding, where a crew member lets the chain go. The cabin's limits below still hold.
+
 From `../docs/ITF-2025-01-Interfaces-EN.pdf` (the A310 interface document, "ITF", revision 2025-01). Heights are above
 the floor with the seat-track studs counted (ITF Figure 4); positions across are from the cabin's centreline.
 

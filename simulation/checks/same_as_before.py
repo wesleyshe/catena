@@ -8,7 +8,7 @@ What it records in DIR:
   verify.txt       verify.py's printout
   fold.csv/.txt    the headless fold_sequence.csv log and printout (byte-identical is a contract in AGENTS.md)
   setups/NAME.*    every setup in setups/ flown headless: its log and printout
-  xml.txt          SHA-256 of make_chain.build() for every setup, preset, slip ring, end-effector pair and --box
+  xml.txt          SHA-256 of make_chain.build() for every setup, floating, with air, in the bay, other hands and thrust
   window.txt       what the control window sends the viewer for each button, and the setup each Load hands it
   stdlib.txt       whether the window's side (panel.py and everything it imports) loads with only the stdlib
 Keep DIR on the computer that made it: floating point can differ between computers.
@@ -54,15 +54,10 @@ def xml_hashes():
     lines = []
     for path in sorted(glob.glob(os.path.join(setup_file.SETUP_DIR, "*.toml"))):
         lines.append(f"{h(make_chain.build(**setup_file.build_args(setup_file.load(path))))} {os.path.basename(path)}")
-    for preset in make_chain.PRESETS:
-        for slip in (False, True):
-            lines.append(f"{h(make_chain.build(preset, slip_ring=slip))} {preset} slip_ring={slip}")
-    for a in make_chain.EE_TYPES:
-        for b in make_chain.EE_TYPES:
-            lines.append(f"{h(make_chain.build(ee1=a, ee_n=b))} ee1={a} ee_n={b}")
-    box = dict(box_m=[x / 1000 for x in make_chain.FLIGHT["box_mm"]], strings=[])
-    lines.append(f"{h(make_chain.build(flight=box))} --box")
-    lines.append(f"{h(make_chain.build(n=8, gravity=9.81, air=True))} -n 8 --gravity 9.81 --air")
+    lines.append(f"{h(make_chain.build())} floating")
+    lines.append(f"{h(make_chain.build(air=True))} floating --air")
+    lines.append(f"{h(make_chain.build(flight=setup_file.FLIGHT_DEFAULTS))} in the bay")
+    lines.append(f"{h(make_chain.build(flight={**setup_file.FLIGHT_DEFAULTS, 'hands': [2, 10]}, thrust_N=0.02))} hands 2 10, 0.02 N")
     return "\n".join(lines) + "\n"
 
 

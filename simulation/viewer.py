@@ -1,6 +1,7 @@
 """The viewer window: MuJoCo's passive viewer (under mjpython on a Mac). It steps the Session in real time (or Playback x
-faster), takes the keys and the control window's commands (holding a take through its countdown), draws the readouts
-and the big text, and sends the readouts back to the control window 5 times a second.
+faster), takes the keys and the control window's commands (holding a take through its countdown), draws the status
+line (the countdown, the g and the phase) and sends the readouts to the control window 5 times a second. Opened without
+the control window (mjpython play.py), it draws the readouts too.
 
 Keyboard: PageUp / PageDown select module, Up / Down nudge its pitch, Right / Left nudge its yaw, Space pauses /
 resumes the physics. The selected module turns orange.
@@ -22,9 +23,23 @@ from session import HERE, stamp
 
 STEP_DEG = 5.0      # keyboard nudge per press
 KEYS = dict(next=266, prev=267, pitch_up=265, pitch_down=264, yaw_up=262, yaw_down=263, pause=32)  # GLFW codes
-BASE_RGBA, SELECT_RGBA = (0.78, 0.78, 0.80, 1), (1.0, 0.6, 0.2, 1)
-CALL_OFF = ("pause", "stop", "straighten", "reset", "quit")  # sent during a countdown, these call the take off
+SELECT_RGBA = (1.0, 0.6, 0.2, 1)  # the module the keys move
+CALL_OFF = ("pause", "stop", "reset", "quit")  # sent during a countdown, these call the take off
 WINDOW_NAME = "CATENA viewer"  # macOS saves the viewer window's size and place under this name, and reopens it there
+
+
+def highlight(model, selected, looks):
+    """Colour the module the keys move; every other part (the top engine, m12, too) keeps its own colour, looks[i]."""
+    for i, rgba in looks.items():
+        model.geom(f"m{i}_visual").rgba[:] = SELECT_RGBA if i == selected else rgba
+
+
+def overlay(info, title, panel):
+    """What the viewer draws: the status line in big type at the top, and the readouts at the top left only when no
+    control window shows them (panel False)."""
+    big = [(mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOP, title, "")] if title else []
+    table = [] if panel else [(None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "\n".join(info), "\n".join(info.values()))]
+    return table + big
 
 
 class Commands:
@@ -85,11 +100,8 @@ def run_viewer(s, panel_port=None):
     model, data = s.m, s.d
     n = modules(model)
     pressed, sel = [], [2]
+    looks = {i: model.geom(f"m{i}_visual").rgba.copy() for i in range(1, n + 1)}  # each part's own colour
     sock, inbox = connect_panel(panel_port) if panel_port else (None, queue.Queue())
-
-    def highlight():
-        for i in range(1, n + 1):
-            model.geom(f"m{i}_visual").rgba[:] = SELECT_RGBA if i == sel[0] else BASE_RGBA
 
     def nudge(joint, sign):
         a = actuator(model, f"m{sel[0]}_{joint}")
@@ -103,7 +115,7 @@ def run_viewer(s, panel_port=None):
     def handle(code):
         if code in (KEYS["next"], KEYS["prev"]):
             sel[0] = min(n, max(1, sel[0] + (1 if code == KEYS["next"] else -1)))
-            highlight()
+            highlight(model, sel[0], looks)
         elif code == KEYS["pause"]:
             s.running = not s.running
             print("physics", "running" if s.running else "paused")
@@ -117,10 +129,10 @@ def run_viewer(s, panel_port=None):
         deg = {j: math.degrees(data.ctrl[a]) for j in ("yaw", "pitch") if (a := actuator(model, f"m{sel[0]}_{j}")) >= 0}
         print(f"module {sel[0]}: " + ", ".join(f"{j} {d:+.0f} deg" for j, d in deg.items()))
 
-    highlight()
+    highlight(model, sel[0], looks)
     frame, next_readout = 2 * LOG_DT, 0.0  # 50 frames per second; readouts 5 times per second
     steps, shown = 0.0, (time.time(), data.time)  # steps owed this frame (playback); when the rate was last measured
-    commands, texts, count = Commands(), [], 0  # count: the countdown second on screen (0: none)
+    commands, table, count = Commands(), {}, 0  # table: the latest readouts; count: the countdown second on screen (0: none)
     if sys.platform == "darwin":
         import glfw
         glfw.window_hint_string(glfw.COCOA_FRAME_NAME, WINDOW_NAME)
@@ -128,8 +140,8 @@ def run_viewer(s, panel_port=None):
         cabin = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "cabin")
 
         def camera(on_cabin):
-            """The flight box: watch from the cabin (turning with the plane: the box looks still), or from outside, fixed
-            in space, where the box pitches with the plane. Esc in the viewer also frees the camera."""
+            """The bay: watch from the cabin (turning with the plane: the bay looks still), or from outside, fixed
+            in space, where the bay pitches with the plane. Esc in the viewer also frees the camera."""
             mujoco.mjv_defaultFreeCamera(model, viewer.cam)
             if cabin >= 0 and on_cabin:
                 viewer.cam.type, viewer.cam.fixedcamid = mujoco.mjtCamera.mjCAMERA_FIXED, cabin
@@ -172,12 +184,10 @@ def run_viewer(s, panel_port=None):
                         info["sequence"] = f"starts in {math.ceil(left)} s"
             viewer.sync()
             if info:
-                texts = [(None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "\n".join(info), "\n".join(info.values()))]
+                table = info
             if info or math.ceil(left) != count:  # T-5 ... T-1 in big type, then the take starts; in flight, the g
                 count = math.ceil(left)
-                title = f"T-{count}" if count else s.banner()
-                big = [(mujoco.mjtFont.mjFONT_BIG, mujoco.mjtGridPos.mjGRID_TOP, title, "")] if title else []
-                viewer.set_texts(texts + big)
+                viewer.set_texts(overlay(table, f"T-{count}" if count else s.banner(), panel=sock is not None))
             if info:
                 next_readout = start + 0.2
                 if sock:
